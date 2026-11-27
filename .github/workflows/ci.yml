@@ -57,6 +57,6 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo install cargo-ndk --locked
-      - run: cargo ndk -t arm64-v8a --platform 26 clippy -p nekostatus-agent-cli -p nekostatus-collector-android -- -D warnings
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+      - run: |
+          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_ROOT}"
+          cargo ndk -t arm64-v8a --platform 26 clippy -p nekostatus-agent-cli -p nekostatus-collector-android -- -D warnings
