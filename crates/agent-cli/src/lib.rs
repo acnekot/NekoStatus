@@ -43,6 +43,17 @@ impl nekostatus_agent_core::Collector for Unsupported {
     }
 }
 
+/// Platform self-check output (`nekostatus-agent diag`).
+#[cfg(target_os = "android")]
+pub fn diagnose() -> anyhow::Result<String> {
+    Ok(nekostatus_collector_android::diagnose())
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn diagnose() -> anyhow::Result<String> {
+    bail!("diag is only implemented for Android so far; try `nekostatus-agent preview`")
+}
+
 pub fn config_path(explicit: Option<PathBuf>) -> PathBuf {
     explicit.unwrap_or_else(paths::config_file)
 }

@@ -12,8 +12,23 @@ pub const LOGCAT_TAGS: &[&str] = &[
     "wm_set_resumed_activity",
     "wm_resume_activity",
     "wm_on_resume_called",
+    "wm_on_top_resumed_gained_called",
+    "am_set_resumed_activity",
+    "am_resume_activity",
+    "am_on_resume_called",
     "power_screen_state",
     "screen_toggled",
+];
+
+/// Tags that mean "an activity came to the front".
+const RESUME_TAGS: &[&str] = &[
+    "wm_set_resumed_activity",
+    "wm_resume_activity",
+    "wm_on_resume_called",
+    "wm_on_top_resumed_gained_called",
+    "am_set_resumed_activity",
+    "am_resume_activity",
+    "am_on_resume_called",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,11 +63,7 @@ pub fn parse_logcat_line(line: &str) -> Option<LogEvent> {
             return Some(LogEvent::Screen(first != 0));
         }
     }
-    for tag in [
-        "wm_set_resumed_activity",
-        "wm_resume_activity",
-        "wm_on_resume_called",
-    ] {
+    for tag in RESUME_TAGS.iter().copied() {
         if let Some(p) = payload(line, tag) {
             let pkg = fields(p)
                 .into_iter()
@@ -385,6 +396,12 @@ mod tests {
         assert_eq!(
             parse_logcat_line("I/screen_toggled( 1580): 1"),
             Some(LogEvent::Screen(true))
+        );
+        assert_eq!(
+            parse_logcat_line(
+                "I/am_set_resumed_activity( 900): [0,com.tencent.mm/.ui.LauncherUI,resumeTopActivityInnerLocked]"
+            ),
+            Some(LogEvent::Resumed(Some("com.tencent.mm".into())))
         );
         assert_eq!(parse_logcat_line("--------- beginning of events"), None);
     }

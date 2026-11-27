@@ -101,6 +101,11 @@
 </section>
 
 <section class="card">
+  <h2>诊断 <button id="runDiag" style="padding:4px 10px;font-size:12px">运行</button></h2>
+  <pre id="diag">检查这台手机上哪些事件源和 dumpsys 字段可用。应用识别不对时，把结果发给开发者。</pre>
+</section>
+
+<section class="card">
   <h2>日志 <button id="loadLog" style="padding:4px 10px;font-size:12px">读取</button></h2>
   <pre id="log">点“读取”查看最后 80 行</pre>
 </section>
@@ -231,6 +236,7 @@ $("reloadCfg").onclick = loadConfig;
 $("refresh").onclick = refresh;
 $("restart").onclick = restart;
 $("pause").onclick = async () => { await exec(BIN + (paused ? " resume" : " pause")); refresh(); };
+$("runDiag").onclick = async () => { $("diag").textContent = "运行中…（约 5 秒）"; const r = await exec(BIN + " diag 2>&1"); $("diag").textContent = r.stdout || r.stderr || "(空)"; };
 $("loadLog").onclick = async () => { const r = await exec(`tail -n 80 ${DATA}/agent.log`); $("log").textContent = r.stdout || r.stderr || "(空)"; };
 document.querySelectorAll("[data-mode]").forEach((b) => (b.onclick = () => setMode(b.dataset.mode)));
 

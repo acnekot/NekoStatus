@@ -7,6 +7,9 @@
 //!   `cmd wifi status` run **only when a heartbeat is about to be sent**.
 //! * Screen off ⇒ one full sample (to catch background music), then
 //!   keepalives reuse the cached state and only re-read `/sys` battery files.
+//! * The foreground package is always re-read from `dumpsys activity` when a
+//!   heartbeat is built — logcat is only the trigger. If a ROM emits no
+//!   app-switch events at all, a 10 s screen-on fallback check takes over.
 
 pub mod labels;
 pub mod parse;
@@ -14,7 +17,7 @@ pub mod parse;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -117,6 +120,15 @@ struct Shared {
     /// Activity resumed but the event carried no package — resolve lazily.
     package_unknown: AtomicBool,
     screen_off_at: Mutex<Option<Instant>>,
+    /// App-switch events seen from logcat since start.
+    resume_events: AtomicU64,
+}
+
+/// Package of the resumed activity, straight from ActivityManager.
+fn resumed_package() -> Option<String> {
+    dumpsys("activity", &["activities"])
+        .as_deref()
+        .and_then(parse::parse_resumed_package)
 }
 
 pub struct AndroidCollector {
@@ -142,14 +154,11 @@ impl AndroidCollector {
         }
     }
 
-    fn current_package(&self) -> Option<String> {
-        let stale = self.shared.package_unknown.swap(false, Ordering::Relaxed)
-            || self.shared.package.lock().expect("lock").is_none();
-        if stale
-            && let Some(p) = dumpsys("activity", &["activities"])
-                .as_deref()
-                .and_then(parse::parse_resumed_package)
-        {
+    /// Screen on: ask ActivityManager (source of truth). Screen off / dumpsys
+    /// failure: fall back to the last known package.
+    fn current_package(&self, screen_on: bool) -> Option<String> {
+        self.shared.package_unknown.store(false, Ordering::Relaxed);
+        if screen_on && let Some(p) = resumed_package() {
             *self.shared.package.lock().expect("lock") = Some(p);
         }
         self.shared.package.lock().expect("lock").clone()
@@ -175,7 +184,7 @@ impl AndroidCollector {
 
     fn full_sample(&mut self, screen_on: bool) -> RawSnapshot {
         let foreground = self
-            .current_package()
+            .current_package(screen_on)
             .map(|pkg| RawForeground::new(pkg.clone(), labels::label_for(&pkg)));
         let power = dumpsys("power", &[]).unwrap_or_default();
         let screen = if !screen_on {
@@ -272,6 +281,9 @@ fn spawn_logcat(shared: Arc<Shared>, signals: SignalSender) {
                             }
                         }
                         Some(LogEvent::Resumed(pkg)) => {
+                            if shared.resume_events.fetch_add(1, Ordering::Relaxed) == 0 {
+                                tracing::info!("logcat app-switch events are working");
+                            }
                             match pkg {
                                 Some(p) => *shared.package.lock().expect("lock") = Some(p),
                                 None => shared.package_unknown.store(true, Ordering::Relaxed),
@@ -290,6 +302,187 @@ fn spawn_logcat(shared: Arc<Shared>, signals: SignalSender) {
             }
         })
         .expect("spawn logcat thread");
+}
+
+/// Safety net for ROMs whose event log carries no app-switch tags: while the
+/// screen is on and logcat has produced no resume event, check the resumed
+/// package every 10 s and report changes.
+fn spawn_fallback(shared: Arc<Shared>, signals: SignalSender) {
+    std::thread::Builder::new()
+        .name("fg-fallback".into())
+        .spawn(move || {
+            let started = Instant::now();
+            let mut warned = false;
+            loop {
+                std::thread::sleep(Duration::from_secs(10));
+                if shared.resume_events.load(Ordering::Relaxed) > 0 {
+                    return; // events work; nothing to do
+                }
+                if started.elapsed() < Duration::from_secs(60) || !shared.screen_on.load(Ordering::Relaxed) {
+                    continue;
+                }
+                if !warned {
+                    tracing::warn!("no app-switch events from logcat; using 10 s fallback check while screen is on");
+                    warned = true;
+                }
+                let Some(now) = resumed_package() else { continue };
+                let changed = {
+                    let mut cur = shared.package.lock().expect("lock");
+                    let changed = cur.as_deref() != Some(now.as_str());
+                    *cur = Some(now);
+                    changed
+                };
+                if changed && signals.send(Signal::Changed).is_err() {
+                    return;
+                }
+            }
+        })
+        .expect("spawn fallback thread");
+}
+
+/// Human-readable self check for `nekostatus-agent diag` / the WebUI.
+pub fn diagnose() -> String {
+    use std::collections::BTreeMap;
+    use std::fmt::Write as _;
+    let mut o = String::new();
+    let p = |k: &str| getprop(k).unwrap_or_else(|| "-".into());
+    let _ = writeln!(o, "== device");
+    let _ = writeln!(
+        o,
+        "model     {} / {}",
+        p("ro.product.marketname"),
+        p("ro.product.model")
+    );
+    let _ = writeln!(
+        o,
+        "android   {} (sdk {})  rom {}",
+        p("ro.build.version.release"),
+        p("ro.build.version.sdk"),
+        p("ro.mi.os.version.name")
+    );
+
+    let _ = writeln!(o, "\n== logcat events (last 2000 lines)");
+    let ev = sh(
+        "logcat",
+        &["-b", "events", "-d", "-t", "2000", "-v", "brief"],
+    )
+    .unwrap_or_default();
+    let mut tags: BTreeMap<String, usize> = BTreeMap::new();
+    for line in ev.lines() {
+        if let Some(tag) = line.get(2..).and_then(|r| r.split('(').next()) {
+            let t = tag.trim();
+            let lower = t.to_ascii_lowercase();
+            if [
+                "resum",
+                "focus",
+                "screen",
+                "wake",
+                "activity_launch",
+                "top_resumed",
+            ]
+            .iter()
+            .any(|k| lower.contains(k))
+            {
+                *tags.entry(t.to_owned()).or_default() += 1;
+            }
+        }
+    }
+    if tags.is_empty() {
+        let _ = writeln!(
+            o,
+            "no app/screen related tags found ({} lines read)",
+            ev.lines().count()
+        );
+    }
+    for (t, n) in &tags {
+        let known = if parse::LOGCAT_TAGS.contains(&t.as_str()) {
+            "✓ subscribed"
+        } else {
+            ""
+        };
+        let _ = writeln!(o, "  {t:<36} {n:>4}  {known}");
+    }
+    let recent: Vec<&str> = ev
+        .lines()
+        .filter(|l| parse::parse_logcat_line(l).is_some())
+        .collect();
+    for l in recent.iter().rev().take(4).rev() {
+        let _ = writeln!(
+            o,
+            "  > {}  ⇒ {:?}",
+            l.chars().take(140).collect::<String>(),
+            parse::parse_logcat_line(l)
+        );
+    }
+
+    let _ = writeln!(o, "\n== foreground");
+    let act = dumpsys("activity", &["activities"]).unwrap_or_default();
+    for l in act
+        .lines()
+        .filter(|l| l.contains("ResumedActivity"))
+        .take(3)
+    {
+        let _ = writeln!(o, "  {}", l.trim().chars().take(160).collect::<String>());
+    }
+    let pkg = parse::parse_resumed_package(&act);
+    let _ = writeln!(
+        o,
+        "parsed    {:?} → {:?}",
+        pkg,
+        pkg.as_deref().map(labels::label_for)
+    );
+
+    let _ = writeln!(o, "\n== power");
+    let power = dumpsys("power", &[]).unwrap_or_default();
+    for l in power
+        .lines()
+        .filter(|l| l.contains("mWakefulness=") || l.contains("mLastUserActivityTime="))
+        .take(3)
+    {
+        let _ = writeln!(o, "  {}", l.trim());
+    }
+    let _ = writeln!(
+        o,
+        "parsed    awake={:?} idle_secs={:?}",
+        parse::parse_awake(&power),
+        parse::parse_idle_secs(&power)
+    );
+    let kg = dumpsys("window", &["policy"])
+        .as_deref()
+        .is_some_and(parse::parse_keyguard);
+    let _ = writeln!(o, "keyguard  {kg}");
+
+    let _ = writeln!(o, "\n== media / audio / network / battery");
+    let media = dumpsys("media_session", &[])
+        .as_deref()
+        .and_then(|d| parse::parse_media_session(d, elapsed_ms()));
+    let _ = writeln!(
+        o,
+        "media     {:?}",
+        media.map(|m| (m.package, m.media.title, m.media.playing))
+    );
+    let audio = dumpsys("audio", &[]).unwrap_or_default();
+    let _ = writeln!(
+        o,
+        "audio     output={:?} in_call={}",
+        parse::parse_audio_output(&audio),
+        parse::parse_audio_in_call(&audio)
+    );
+    let wifi = sh("cmd", &["wifi", "status"])
+        .as_deref()
+        .and_then(parse::parse_wifi_ssid);
+    let wifi = match wifi {
+        Some(Some(_)) => "connected (SSID hidden)".to_owned(),
+        Some(None) => "not connected".to_owned(),
+        None => "unknown".to_owned(),
+    };
+    let _ = writeln!(o, "wifi      {wifi}");
+    let _ = writeln!(
+        o,
+        "battery   {:?}",
+        battery_dir().as_deref().and_then(read_battery)
+    );
+    o
 }
 
 impl Collector for AndroidCollector {
@@ -314,7 +507,8 @@ impl Collector for AndroidCollector {
         }
         self.shared.need_full.store(true, Ordering::Relaxed);
         self.shared.package_unknown.store(true, Ordering::Relaxed);
-        spawn_logcat(self.shared.clone(), signals);
+        spawn_logcat(self.shared.clone(), signals.clone());
+        spawn_fallback(self.shared.clone(), signals);
         Ok(())
     }
 

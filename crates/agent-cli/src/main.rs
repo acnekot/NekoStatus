@@ -2,7 +2,9 @@ use std::path::PathBuf;
 
 use anyhow::bail;
 use clap::{Parser, Subcommand};
-use nekostatus_agent_cli::{collector, config_path, load_config, run_daemon, write_initial_config};
+use nekostatus_agent_cli::{
+    collector, config_path, diagnose, load_config, run_daemon, write_initial_config,
+};
 use nekostatus_agent_core::control::{self, ControlRequest};
 use nekostatus_agent_core::paths;
 use nekostatus_protocol::OverrideMode;
@@ -67,6 +69,8 @@ enum Cmd {
     Preview,
     /// Print default paths.
     Paths,
+    /// Self-check: which event sources and dumpsys fields work on this device.
+    Diag,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -87,6 +91,10 @@ fn main() -> anyhow::Result<()> {
             let cfg = load_config(&config_path(cli.config))?;
             let hb = nekostatus_agent_core::preview(&cfg, collector()?)?;
             println!("{}", serde_json::to_string_pretty(&hb)?);
+            Ok(())
+        }
+        Cmd::Diag => {
+            print!("{}", diagnose()?);
             Ok(())
         }
         Cmd::Paths => {
