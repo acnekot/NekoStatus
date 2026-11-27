@@ -149,16 +149,33 @@ pub fn parse_duration_ms(s: &str) -> Option<u64> {
 }
 
 /// `dumpsys power` → seconds since the last touch/user activity.
+///
+/// Handles both formats:
+/// * Android ≤ 13: `mLastUserActivityTime=+4m12s303ms ago (42530617)`
+/// * Android 14+ (`TimeUtils.formatUptime`): `mLastUserActivityTime=42530617 (252303 ms ago)`,
+///   `… (now)` or `… (in 12 ms)`.
 pub fn parse_idle_secs(dump: &str) -> Option<u64> {
     let line = dump
         .lines()
-        .find(|l| l.trim_start().starts_with("mLastUserActivityTime="))?;
+        .map(str::trim)
+        .find(|l| l.starts_with("mLastUserActivityTime="))?;
+    if let Some(caps) = IDLE_MS_RE.captures(line) {
+        return caps[1].parse::<u64>().ok().map(|ms| ms / 1000);
+    }
+    if line.contains("(now)") || line.contains("(in ") {
+        return Some(0);
+    }
     let toks: Vec<&str> = line.split_whitespace().collect();
-    let ago = toks.iter().position(|t| *t == "ago")?;
+    let ago = toks.iter().position(|t| t.trim_end_matches(')') == "ago")?;
     let tok = toks.get(ago.checked_sub(1)?)?;
-    let tok = tok.trim_start_matches("mLastUserActivityTime=");
+    let tok = tok
+        .trim_start_matches("mLastUserActivityTime=")
+        .trim_start_matches('(');
     parse_duration_ms(tok).map(|ms| ms / 1000)
 }
+
+static IDLE_MS_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\((\d+) ms ago\)").expect("valid regex"));
 
 /// `dumpsys window policy` → is the keyguard (lock screen) showing?
 pub fn parse_keyguard(dump: &str) -> bool {
@@ -183,7 +200,8 @@ pub fn parse_keyguard(dump: &str) -> bool {
 }
 
 static STATE_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"state=PlaybackState \{state=(\d+), position=(-?\d+)(?:.*?speed=([\d.]+))?(?:.*?updated=(\d+))?")
+    // Android ≤ 13: `state=3`; Android 14+: `state=PLAYING(3)`.
+    Regex::new(r"state=PlaybackState \{state=(?:[A-Z_]+\()?(\d+)\)?, position=(-?\d+)(?:.*?speed=([\d.]+))?(?:.*?updated=(\d+))?")
         .expect("valid regex")
 });
 
@@ -425,6 +443,19 @@ mod tests {
         assert_eq!(parse_awake(d), Some(true));
         assert_eq!(parse_idle_secs(d), Some(2));
         assert_eq!(parse_idle_secs("mLastUserActivityTime=(123)"), None);
+        // Android 14+ formatUptime
+        assert_eq!(
+            parse_idle_secs("  mLastUserActivityTime=42530617 (252303 ms ago)\n"),
+            Some(252)
+        );
+        assert_eq!(
+            parse_idle_secs("  mLastUserActivityTime=42530617 (now)\n"),
+            Some(0)
+        );
+        assert_eq!(
+            parse_idle_secs("  mLastUserActivityTime=42530617 (in 12 ms)\n"),
+            Some(0)
+        );
     }
 
     #[test]
@@ -476,6 +507,38 @@ mod tests {
         let p = parse_media_session(paused_only, None);
         assert!(p.is_none(), "inactive paused session is ignored");
         assert!(parse_media_session("", None).is_none());
+    }
+
+    #[test]
+    fn media_session_android14_state_names() {
+        let d = r#"
+    com.netease.cloudmusic/MediaSessionCompat (userId=0)
+      ownerPid=4242, ownerUid=10233, userId=0
+      package=com.netease.cloudmusic
+      active=true
+      flags=3
+      state=PlaybackState {state=PLAYING(3), position=61000, buffered position=0, speed=1.0, updated=900000, actions=823, custom actions=[], active item id=-1, error=null}
+      metadata: size=9, description=晴天, 周杰伦, 叶惠美
+    com.miui.player/MusicService (userId=0)
+      package=com.miui.player
+      active=true
+      state=PlaybackState {state=PAUSED(2), position=1000, buffered position=0, speed=0.0, updated=100, actions=1}
+      metadata: size=3, description=Old, Someone, null
+"#;
+        let s = parse_media_session(d, Some(902_000)).unwrap();
+        assert_eq!(s.package, "com.netease.cloudmusic");
+        assert!(s.media.playing);
+        assert_eq!(s.media.title, "晴天");
+        assert_eq!(s.media.artist.as_deref(), Some("周杰伦"));
+        assert_eq!(s.media.position_ms, Some(63_000));
+        let paused = d
+            .split("    com.miui.player")
+            .nth(1)
+            .map(|t| format!("    com.miui.player{t}"))
+            .unwrap();
+        let p = parse_media_session(&paused, None).unwrap();
+        assert!(!p.media.playing);
+        assert_eq!(p.media.album, None, "`null` fields are dropped");
     }
 
     #[test]

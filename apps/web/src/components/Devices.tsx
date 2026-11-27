@@ -56,7 +56,7 @@ function PlatformIcon({ d }: { d: DeviceSnapshot }) {
 }
 
 function statusLine(d: DeviceSnapshot, now: number): string {
-  if (!d.online) return `离线 · ${ago(d.last_seen, now)}`;
+  if (!d.online) return d.last_seen > 0 ? `离线 · ${ago(d.last_seen, now)}` : "尚未连接";
   const playing = d.media?.playing ? " · 在放歌" : "";
   if (d.audio?.in_call) return "通话中";
   if (d.screen === "off") return `息屏${playing}`;

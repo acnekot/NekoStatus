@@ -1,6 +1,6 @@
 {
-  "version": "v0.1.1",
-  "versionCode": 101,
-  "zipUrl": "https://github.com/acnekot/NekoStatus/releases/download/v0.1.1/nekostatus-magisk-arm64-v0.1.1.zip",
-  "changelog": "https://github.com/acnekot/NekoStatus/releases/tag/v0.1.1"
+  "version": "v0.1.2",
+  "versionCode": 102,
+  "zipUrl": "https://github.com/acnekot/NekoStatus/releases/download/v0.1.2/nekostatus-magisk-arm64-v0.1.2.zip",
+  "changelog": "https://github.com/acnekot/NekoStatus/releases/tag/v0.1.2"
 }

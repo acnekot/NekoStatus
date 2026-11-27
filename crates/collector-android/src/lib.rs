@@ -453,9 +453,21 @@ pub fn diagnose() -> String {
     let _ = writeln!(o, "keyguard  {kg}");
 
     let _ = writeln!(o, "\n== media / audio / network / battery");
-    let media = dumpsys("media_session", &[])
-        .as_deref()
-        .and_then(|d| parse::parse_media_session(d, elapsed_ms()));
+    let media_dump = dumpsys("media_session", &[]).unwrap_or_default();
+    for l in media_dump
+        .lines()
+        .map(str::trim)
+        .filter(|l| {
+            l.starts_with("package=")
+                || l.starts_with("active=")
+                || l.starts_with("state=PlaybackState")
+                || l.starts_with("metadata:")
+        })
+        .take(12)
+    {
+        let _ = writeln!(o, "  {}", l.chars().take(150).collect::<String>());
+    }
+    let media = parse::parse_media_session(&media_dump, elapsed_ms());
     let _ = writeln!(
         o,
         "media     {:?}",
