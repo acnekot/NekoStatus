@@ -1,0 +1,33 @@
+[Unit]
+Description=NEKOSTATUS presence server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=nekostatus
+Group=nekostatus
+WorkingDirectory=/var/lib/nekostatus
+ExecStart=/opt/nekostatus/nekostatus --config /etc/nekostatus/nekostatus.toml serve
+Restart=on-failure
+RestartSec=3
+Environment=RUST_LOG=info,tower_http=warn,sqlx=warn
+
+# Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/var/lib/nekostatus
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target
