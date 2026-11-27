@@ -1,0 +1,100 @@
+name: Release
+
+# Push a tag like v0.1.0 (or run manually) to build and attach:
+#   nekostatus-server-linux-{x86_64,aarch64}-<tag>.tar.gz
+#   nekostatus-windows-x64-<tag>.zip
+#   nekostatus-magisk-arm64-<tag>.zip
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (must match the workspace version, e.g. v0.1.0)"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl,aarch64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.14.1
+      - run: cargo install cargo-zigbuild --locked
+      - run: scripts/package.sh server
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server
+          path: dist/nekostatus-*
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Package
+        run: |
+          # zip is not on the Windows runner; use 7-Zip through a shim.
+          mkdir -p "$HOME/bin"
+          printf '#!/bin/sh\n# called as: zip -qr -X <out.zip> .\nexec 7z a -tzip -bd "$(cygpath -w "$3")" ./* >/dev/null\n' > "$HOME/bin/zip"
+          chmod +x "$HOME/bin/zip"
+          export PATH="$HOME/bin:$PATH"
+          scripts/package.sh windows
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/nekostatus-*
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo install cargo-ndk --locked
+      - run: scripts/package.sh android
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: dist/nekostatus-*
+
+  publish:
+    needs: [server, windows, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: cd dist && sha256sum nekostatus-* > SHA256SUMS
+      - name: Create or update release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "NEKOSTATUS $TAG" --generate-notes
+          gh release upload "$TAG" dist/* --clobber

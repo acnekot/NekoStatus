@@ -1,0 +1,52 @@
+# NEKOSTATUS on-device privacy rules.
+#
+# Default deny: apps NOT listed under [[allow]] report their app name only,
+# never their window title. Blacklisted apps/windows ([[deny]] + built-ins)
+# are replaced entirely by "处理私事中".
+
+strict = false             # true = never send any window title
+use_builtin_rules = true   # password managers, banks, chat apps, incognito windows
+max_title_len = 80
+redact_emails = true       # foo@bar.com in a title -> [email]
+
+# --- Allow list: apps whose window title may be shown -----------------------
+[[allow]]
+app = "com.microsoft.VSCode"
+category = "coding"
+
+[[allow]]
+app = "dev.zed.Zed"
+category = "coding"
+
+[[allow]]
+app = "com.jetbrains.*"
+category = "coding"
+
+[[allow]]
+app = "com.spotify.client"
+title = false              # listed only to give a category hint
+category = "music"
+
+# Browsers are deliberately NOT allowed by default — tab titles leak a lot.
+# [[allow]]
+# app = "com.google.Chrome"
+# category = "browser"
+
+# --- Extra blacklist ---------------------------------------------------------
+[[deny]]
+app = "com.example.diary"
+reason = "custom"
+
+[[deny]]
+title = "(?i)(工资|salary|体检报告)"
+reason = "custom"
+
+[[deny]]
+app = "com.google.Chrome"  # both must match
+title = "(?i)- Gmail"
+reason = "chat"
+
+# --- Wi-Fi zones (Android / laptops). SSIDs never leave the device. --------
+[network]
+home = ["Neko-Home*"]
+work = ["Corp-WiFi", "Corp-Guest"]

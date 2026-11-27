@@ -1,0 +1,20 @@
+[package]
+name = "nekostatus-privacy"
+description = "On-device, rule-driven redaction engine (default deny)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+nekostatus-protocol.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+regex.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

@@ -1,0 +1,35 @@
+[package]
+name = "nekostatus-agent-cli"
+description = "Headless NEKOSTATUS agent daemon + control CLI (Windows, Android root, Linux)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "nekostatus-agent"
+path = "src/main.rs"
+
+# Windows: same daemon without a console window (for autostart).
+[[bin]]
+name = "nekostatus-agentw"
+path = "src/bin/agentw.rs"
+
+[dependencies]
+nekostatus-protocol.workspace = true
+nekostatus-agent-core.workspace = true
+serde_json.workspace = true
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[target.'cfg(windows)'.dependencies]
+nekostatus-collector-windows.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+nekostatus-collector-android.workspace = true
+
+[lints]
+workspace = true

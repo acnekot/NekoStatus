@@ -1,0 +1,47 @@
+# NEKOSTATUS agent config.
+#   Windows:  %APPDATA%\NekoStatus\agent.toml
+#   Android:  /data/adb/nekostatus/agent.toml
+#   Linux:    ~/.config/nekostatus/agent.toml
+
+server = "https://status.example.com"
+# From `nekostatus device add <id> --platform windows|android` on the server.
+token = "nekodev_xxx"
+# device_name = "My Device"
+
+debounce_ms = 2500      # wait this long after an app switch before reporting
+keepalive_secs = 45     # heartbeat interval when nothing changes (< 90)
+
+# Friendly names for app ids (Android package names, Windows exe names).
+[app_labels]
+# "com.example.app" = "示例"
+
+# ---- Privacy (evaluated on this device; nothing raw is ever sent) ----------
+# Default deny: only apps listed under [[privacy.allow]] report window titles.
+[privacy]
+strict = false
+use_builtin_rules = true       # password managers, banks, chat apps, incognito
+max_title_len = 80
+redact_emails = true
+
+[[privacy.allow]]
+app = "code"                   # Windows: VS Code (exe name)
+category = "coding"
+
+[[privacy.allow]]
+app = "com.microsoft.VSCode"   # macOS bundle id
+category = "coding"
+
+# [[privacy.deny]]
+# title = "(?i)(工资|salary)"
+
+# Wi-Fi zones. The SSID itself is never sent; leave empty to send nothing.
+[privacy.network]
+home = []
+work = []
+
+# ---- Discord Rich Presence (desktop only, local IPC, no user token) --------
+[discord]
+enabled = false
+client_id = ""                 # create an application at discord.com/developers
+mirror_mobile = true           # show the phone's state when it is the primary device
+# large_image = "nekostatus"   # an uploaded art asset key

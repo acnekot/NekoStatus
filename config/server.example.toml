@@ -1,0 +1,47 @@
+# NEKOSTATUS server config. Copy to ./nekostatus.toml (or pass --config).
+
+listen = "0.0.0.0:8787"
+database = "nekostatus.db"
+
+# Admin token for POST /api/v1/override (device tokens may also set overrides).
+# Generate one with:  nekostatus gen-token admin
+admin_token = "change-me"
+# ...or store only its hash:
+# admin_token_sha256 = "…"
+
+# Share https://your.site/?key=<key> with friends for the detailed view.
+friend_keys = ["change-me-too"]
+
+# Only behind a reverse proxy that sets X-Forwarded-For.
+trust_proxy = false
+# Extra origins allowed to call the API from a browser ("*" = any).
+cors_origins = []
+tick_secs = 5
+
+[profile]
+name = "Neko"
+bio = "写代码的猫"
+# avatar_url = "https://…/avatar.png"
+links = [
+  { label = "GitHub", url = "https://github.com/" },
+]
+
+[poke]
+per_ip_cooldown_secs = 10
+global_per_minute = 30
+
+[inference]
+utc_offset_secs = 28800          # UTC+8
+offline_after_ms = 90000
+desktop_idle_secs = 45
+hysteresis_ms = 10000
+deep_flow_ms = 2700000           # 45 min
+coding_grace_ms = 300000
+late_night = { start_min = 0, end_min = 300 }                 # 00:00–05:00
+sleep_window = { start_min = 1410, end_min = 450 }            # 23:30–07:30
+charging_sleep_window = { start_min = 1290, end_min = 660 }   # 21:30–11:00
+
+# Requires building with --features discord-bot. Leave empty to skip.
+[discord]
+# bot_token = "…"      # or env NEKO_DISCORD_TOKEN
+# user_id = 123456789012345678

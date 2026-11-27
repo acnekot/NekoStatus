@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>NEKOSTATUS</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --card: #fff; --muted: #f1efea; --line: #e8e5de;
+    --ink: #1c1917; --ink2: #57534e; --ink3: #a29d96; --accent: #c026d3;
+    --ok: #22c55e; --warn: #f59e0b; --bad: #ef4444;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0b0b0d; --card: #141417; --muted: #1c1c20; --line: #26262b;
+      --ink: #f4f4f5; --ink2: #a8a8b0; --ink3: #686870; --accent: #e879f9; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.5 system-ui, -apple-system, "PingFang SC", "Noto Sans CJK SC", sans-serif;
+    padding: max(16px, env(safe-area-inset-top)) 16px 32px; }
+  h1 { font-size: 13px; letter-spacing: .18em; color: var(--ink2); margin: 4px 0 16px; display: flex; align-items: center; gap: 8px; }
+  h1 i { width: 20px; height: 20px; border-radius: 6px; background: var(--accent); color: #fff; font: 600 12px/20px system-ui; text-align: center; font-style: normal; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 22px; padding: 16px; margin-bottom: 12px; }
+  .card h2 { font-size: 13px; font-weight: 500; color: var(--ink2); margin: 0 0 12px; display: flex; justify-content: space-between; align-items: center; }
+  .row { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 14px; }
+  .row span:first-child { color: var(--ink3); }
+  .row span:last-child { text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+  .big { font-size: 22px; font-weight: 600; margin: 2px 0 6px; }
+  .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--muted); color: var(--ink); border-radius: 14px; padding: 10px 8px; cursor: pointer; }
+  button.primary { background: var(--ink); color: var(--bg); border-color: transparent; }
+  button.on { outline: 2px solid var(--accent); outline-offset: -2px; }
+  button:disabled { opacity: .5; }
+  .mode { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 13px; }
+  .mode b { font-size: 20px; font-weight: 400; }
+  label { display: block; font-size: 12px; color: var(--ink3); margin: 10px 0 4px; }
+  input, textarea { width: 100%; font: inherit; color: var(--ink); background: var(--muted); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  textarea { font: 12px/1.5 ui-monospace, Menlo, monospace; min-height: 260px; resize: vertical; }
+  pre { font: 11px/1.5 ui-monospace, Menlo, monospace; background: var(--muted); border-radius: 12px; padding: 10px; max-height: 260px; overflow: auto; white-space: pre-wrap; margin: 0; color: var(--ink2); }
+  .actions { display: flex; gap: 8px; margin-top: 10px; }
+  .actions button { flex: 1; }
+  .hint { font-size: 12px; color: var(--ink3); margin-top: 8px; }
+  .preview { background: var(--muted); border-radius: 14px; padding: 12px; font-size: 14px; }
+  #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 8px 16px; border-radius: 999px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<h1><i>N</i>NEKOSTATUS</h1>
+
+<section class="card">
+  <h2>运行状态 <button id="refresh" style="padding:4px 10px;font-size:12px">刷新</button></h2>
+  <div class="big" id="headline">读取中…</div>
+  <div class="row"><span>服务器</span><span id="server">-</span></div>
+  <div class="row"><span>设备 ID</span><span id="device">-</span></div>
+  <div class="row"><span>已上报</span><span id="sent">-</span></div>
+  <div class="row"><span>主设备</span><span id="primary">-</span></div>
+  <div class="row"><span>最近错误</span><span id="error">-</span></div>
+</section>
+
+<section class="card">
+  <h2>访客此刻看到的样子</h2>
+  <div class="preview" id="preview">-</div>
+  <p class="hint">这是最近一次真正发出去的脱敏数据。黑名单应用显示为“私事”，未加白名单的应用不带标题，Wi-Fi 名称永不上传。</p>
+</section>
+
+<section class="card">
+  <h2>快速模式</h2>
+  <div class="grid4">
+    <button class="mode" data-mode="auto"><b>✨</b>自动</button>
+    <button class="mode" data-mode="stealth"><b>🫥</b>隐身</button>
+    <button class="mode" data-mode="focus"><b>🎯</b>勿扰</button>
+    <button class="mode" data-mode="custom"><b>💬</b>自定义</button>
+  </div>
+  <label for="customText">自定义 / 勿扰文案</label>
+  <input id="customText" maxlength="64" placeholder="例如：在猫咖撸猫">
+  <div class="actions">
+    <button id="pause">暂停上报</button>
+    <button id="restart">重启守护进程</button>
+  </div>
+</section>
+
+<section class="card">
+  <h2>快速配置</h2>
+  <label for="cfgServer">服务器地址</label>
+  <input id="cfgServer" placeholder="https://status.example.com" inputmode="url" autocomplete="off">
+  <label for="cfgToken">设备 Token</label>
+  <input id="cfgToken" placeholder="nekodev_…" autocomplete="off">
+  <label for="cfgName">设备名（可选）</label>
+  <input id="cfgName" placeholder="Pixel 9">
+  <div class="actions"><button class="primary" id="saveQuick">保存并重启</button></div>
+</section>
+
+<section class="card">
+  <h2>完整配置 <span style="font-size:11px;color:var(--ink3)">/data/adb/nekostatus/agent.toml</span></h2>
+  <textarea id="cfgRaw" spellcheck="false"></textarea>
+  <div class="actions"><button id="reloadCfg">重新读取</button><button class="primary" id="saveRaw">保存并重启</button></div>
+  <p class="hint">隐私规则（白名单 / 黑名单 / Wi-Fi 区域）和应用名映射都在这里改。</p>
+</section>
+
+<section class="card">
+  <h2>日志 <button id="loadLog" style="padding:4px 10px;font-size:12px">读取</button></h2>
+  <pre id="log">点“读取”查看最后 80 行</pre>
+</section>
+
+<div id="toast"></div>
+
+<script>
+const MOD = "/data/adb/modules/nekostatus";
+const BIN = MOD + "/system/bin/nekostatus-agent";
+const DATA = "/data/adb/nekostatus";
+const CFG = DATA + "/agent.toml";
+const $ = (id) => document.getElementById(id);
+
+let seq = 0;
+function exec(cmd) {
+  return new Promise((resolve) => {
+    if (typeof ksu === "undefined") {
+      resolve({ errno: 1, stdout: "", stderr: "不在 KernelSU/APatch WebUI 环境中" });
+      return;
+    }
+    const cb = "__neko_cb_" + seq++;
+    window[cb] = (errno, stdout, stderr) => { delete window[cb]; resolve({ errno, stdout, stderr }); };
+    ksu.exec(cmd, "{}", cb);
+  });
+}
+function toast(msg) {
+  if (typeof ksu !== "undefined" && ksu.toast) { ksu.toast(msg); return; }
+  const t = $("toast"); t.textContent = msg; t.classList.add("show");
+  setTimeout(() => t.classList.remove("show"), 1800);
+}
+const q = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'";
+const b64 = (s) => btoa(unescape(encodeURIComponent(s)));
+const ago = (ms) => { if (!ms) return "从未"; const s = Math.round((Date.now() - ms) / 1000);
+  return s < 60 ? s + " 秒前" : s < 3600 ? Math.round(s / 60) + " 分钟前" : Math.round(s / 3600) + " 小时前"; };
+
+let paused = false;
+let mode = "auto";
+
+async function refresh() {
+  const r = await exec(BIN + " status --json");
+  let st = null;
+  try { st = JSON.parse(r.stdout).status; } catch (_) {}
+  if (!st) {
+    $("headline").innerHTML = '<span class="dot" style="background:var(--bad)"></span>未运行';
+    $("error").textContent = (r.stderr || r.stdout || "").trim().slice(0, 160) || "-";
+    return;
+  }
+  paused = st.paused;
+  mode = st.manual ? st.manual.mode : "auto";
+  const color = st.paused ? "var(--warn)" : st.last_error ? "var(--bad)" : "var(--ok)";
+  const text = st.paused ? "已暂停" : st.last_error ? "上报失败，重试中" : "正在上报";
+  $("headline").innerHTML = `<span class="dot" style="background:${color}"></span>${text}`;
+  $("server").textContent = st.server;
+  $("device").textContent = st.device_id || "(等待服务器确认)";
+  $("sent").textContent = `${st.sent} 次 · 最近 ${ago(st.last_ok_at)}`;
+  $("primary").textContent = st.primary_device || "-";
+  $("error").textContent = st.last_error || "-";
+  $("pause").textContent = paused ? "恢复上报" : "暂停上报";
+  document.querySelectorAll("[data-mode]").forEach((b) => b.classList.toggle("on", b.dataset.mode === mode));
+  const hb = st.last_heartbeat;
+  if (hb) {
+    const fg = hb.foreground;
+    const app = fg ? (fg.private ? "🔒 处理私事中" : fg.app_name + (fg.title ? " — " + fg.title : "")) : "（无前台应用）";
+    const screen = { on: "亮屏", off: "息屏", locked: "锁屏" }[hb.screen] || hb.screen;
+    const bat = hb.battery ? ` · 🔋${hb.battery.percent}%${hb.battery.charging ? "⚡" : ""}` : "";
+    const music = hb.media && hb.media.playing ? `<br>🎵 ${hb.media.title}${hb.media.artist ? " - " + hb.media.artist : ""}` : "";
+    const zone = hb.network ? ` · 📍${{ home: "家", work: "公司", away: "外面" }[hb.network] || hb.network}` : "";
+    $("preview").innerHTML = `${app}<br><span style="color:var(--ink3);font-size:13px">${screen}${bat}${zone}</span>${music}`;
+  }
+}
+
+async function setMode(m) {
+  const text = $("customText").value.trim();
+  let cmd = BIN + " ";
+  if (m === "auto") cmd += "auto";
+  else if (m === "stealth") cmd += "stealth on";
+  else if (m === "focus") cmd += "focus" + (text ? " " + q(text) : "");
+  else {
+    if (!text) { toast("先填写自定义文案"); return; }
+    cmd += "custom " + q(text);
+  }
+  const r = await exec(cmd);
+  toast((r.stdout || r.stderr).trim() || "完成");
+  refresh();
+}
+
+async function restart() {
+  await exec(`rm -f ${DATA}/stopped; pkill -f ${q(BIN + " --config")}`);
+  toast("正在重启…");
+  setTimeout(refresh, 6000);
+}
+
+async function loadConfig() {
+  const r = await exec("cat " + CFG);
+  $("cfgRaw").value = r.stdout;
+  const get = (k) => { const m = r.stdout.match(new RegExp("^\\s*" + k + "\\s*=\\s*\"([^\"]*)\"", "m")); return m ? m[1] : ""; };
+  $("cfgServer").value = get("server").replace("https://status.example.com", "");
+  $("cfgToken").value = get("token").replace("nekodev_xxx", "");
+  $("cfgName").value = get("device_name");
+}
+
+async function writeConfig(body) {
+  const r = await exec(`echo ${b64(body)} | base64 -d > ${CFG}.tmp && chmod 600 ${CFG}.tmp && mv ${CFG}.tmp ${CFG}`);
+  if (r.errno !== 0) { toast("保存失败: " + r.stderr); return false; }
+  return true;
+}
+
+function setKey(body, key, value) {
+  const line = `${key} = ${JSON.stringify(value)}`;
+  const re = new RegExp("^#?\\s*" + key + "\\s*=.*$", "m");
+  return re.test(body) ? body.replace(re, line) : line + "\n" + body;
+}
+
+$("saveQuick").onclick = async () => {
+  const server = $("cfgServer").value.trim().replace(/\/+$/, "");
+  const token = $("cfgToken").value.trim();
+  if (!/^https?:\/\//.test(server)) { toast("服务器地址需以 http(s):// 开头"); return; }
+  if (!token) { toast("请填写设备 Token"); return; }
+  let body = $("cfgRaw").value || (await exec("cat " + CFG)).stdout;
+  body = setKey(body, "server", server);
+  body = setKey(body, "token", token);
+  const name = $("cfgName").value.trim();
+  if (name) body = setKey(body, "device_name", name);
+  if (await writeConfig(body)) { $("cfgRaw").value = body; toast("已保存"); restart(); }
+};
+$("saveRaw").onclick = async () => { if (await writeConfig($("cfgRaw").value)) { toast("已保存"); restart(); } };
+$("reloadCfg").onclick = loadConfig;
+$("refresh").onclick = refresh;
+$("restart").onclick = restart;
+$("pause").onclick = async () => { await exec(BIN + (paused ? " resume" : " pause")); refresh(); };
+$("loadLog").onclick = async () => { const r = await exec(`tail -n 80 ${DATA}/agent.log`); $("log").textContent = r.stdout || r.stderr || "(空)"; };
+document.querySelectorAll("[data-mode]").forEach((b) => (b.onclick = () => setMode(b.dataset.mode)));
+
+refresh();
+loadConfig();
+setInterval(refresh, 10000);
+</script>
+</body>
+</html>

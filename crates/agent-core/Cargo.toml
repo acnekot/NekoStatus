@@ -1,0 +1,31 @@
+[package]
+name = "nekostatus-agent-core"
+description = "Shared agent runtime: debounce, keepalive, backoff, control socket, Discord RPC"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+nekostatus-protocol.workspace = true
+nekostatus-privacy.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+
+anyhow = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util", "signal"] }
+# rustls + webpki-roots: no dependency on system CA stores (Android/Windows safe).
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls-webpki-roots", "http2"] }
+futures-util = "0.3"
+tracing = "0.1"
+discord-rich-presence = "1.1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
+nekostatus-server = { path = "../server" }
+axum = "0.8"
+
+[lints]
+workspace = true

@@ -1,0 +1,20 @@
+[package]
+name = "nekostatus-collector-android"
+description = "Event-driven, low-power Android (root) collector: logcat events + on-demand dumpsys"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# Parsers are platform-independent (unit-tested on any host); the collector
+# itself only makes sense on a rooted Android device.
+
+[dependencies]
+nekostatus-protocol.workspace = true
+nekostatus-agent-core.workspace = true
+anyhow = "1"
+regex.workspace = true
+tracing = "0.1"
+
+[lints]
+workspace = true
