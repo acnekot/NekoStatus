@@ -33,6 +33,92 @@ pub fn category_from_path(path: &str) -> Option<AppCategory> {
         .then_some(AppCategory::Game)
 }
 
+/// Files that only games ship next to their executable.
+const ENGINE_MARKERS: &[&str] = &[
+    "unityplayer.dll",  // Unity
+    "gameassembly.dll", // Unity IL2CPP
+    "steam_api64.dll",  // Steamworks
+    "steam_api.dll",
+    "eossdk-win64-shipping.dll", // Epic Online Services
+    "nvngx_dlss.dll",            // DLSS
+    "libxess.dll",               // Intel XeSS
+    "amd_fidelityfx_dx12.dll",
+    "bink2w64.dll",   // Bink video
+    "fmodstudio.dll", // FMOD
+    "fmod.dll",
+    "physx3_x64.dll",
+    "galaxy64.dll", // GOG Galaxy SDK
+    "discord_game_sdk.dll",
+    "godotsharp.dll",
+];
+
+/// Game guess from the executable's name and the files beside it.
+/// `dir_files` are lower-case file names in the exe's directory.
+pub fn engine_hint(exe_path: &str, dir_files: &[String]) -> Option<AppCategory> {
+    let p = exe_path.to_lowercase().replace('/', "\\");
+    let exe = p.rsplit('\\').next().unwrap_or(&p);
+    // Unreal Engine: Game\Binaries\Win64\Game-Win64-Shipping.exe
+    if exe.ends_with("-win64-shipping.exe")
+        || exe.ends_with("-wingdk-shipping.exe")
+        || p.contains("\\binaries\\win64\\")
+    {
+        return Some(AppCategory::Game);
+    }
+    // Godot / GameMaker exports ship a .pck / data.win next to the exe.
+    let stem = exe.trim_end_matches(".exe");
+    if dir_files
+        .iter()
+        .any(|f| f == &format!("{stem}.pck") || f == "data.win")
+    {
+        return Some(AppCategory::Game);
+    }
+    dir_files
+        .iter()
+        .any(|f| ENGINE_MARKERS.contains(&f.as_str()))
+        .then_some(AppCategory::Game)
+}
+
+/// Store / launcher clients live next to games but are not games.
+pub fn is_launcher(app_id: &str) -> bool {
+    matches!(
+        app_id,
+        "steam"
+            | "steamwebhelper"
+            | "epicgameslauncher"
+            | "unrealeditor"
+            | "battle.net"
+            | "wegame"
+            | "hoyoplay"
+            | "launcher"
+            | "riotclientservices"
+            | "riotclientux"
+            | "ubisoftconnect"
+            | "upc"
+            | "galaxyclient"
+            | "eadesktop"
+            | "origin"
+            | "xboxpcapp"
+    )
+}
+
+/// Executables whose top-level windows are shell plumbing, not apps.
+pub fn is_shell_host(app_id: &str) -> bool {
+    matches!(
+        app_id,
+        "textinputhost"
+            | "shellexperiencehost"
+            | "startmenuexperiencehost"
+            | "searchhost"
+            | "searchapp"
+            | "lockapp"
+            | "systemsettingsbroker"
+            | "nvidia overlay"
+            | "widgets"
+            | "shellhost"
+            | "peopleexperiencehost"
+    )
+}
+
 /// Parse `netsh wlan show interfaces`. Works with localized output because
 /// the `SSID` key is never translated.
 pub fn parse_netsh_ssid(out: &str) -> Option<Option<String>> {
@@ -80,6 +166,42 @@ mod tests {
             category_from_path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
             None
         );
+    }
+
+    #[test]
+    fn engine_markers() {
+        let files = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            engine_hint(
+                r"D:\Games\Hollow Knight\hollow_knight.exe",
+                &files(&["unityplayer.dll", "hollow_knight.exe"])
+            ),
+            Some(AppCategory::Game)
+        );
+        assert_eq!(
+            engine_hint(
+                r"E:\Wuthering Waves\Client\Binaries\Win64\Client-Win64-Shipping.exe",
+                &[]
+            ),
+            Some(AppCategory::Game)
+        );
+        assert_eq!(
+            engine_hint(r"C:\Games\Brotato\Brotato.exe", &files(&["brotato.pck"])),
+            Some(AppCategory::Game)
+        );
+        assert_eq!(
+            engine_hint(r"C:\Games\X\x.exe", &files(&["steam_api64.dll"])),
+            Some(AppCategory::Game)
+        );
+        assert_eq!(
+            engine_hint(
+                r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                &files(&["chrome.dll", "chrome_elf.dll"])
+            ),
+            None
+        );
+        assert!(is_shell_host("textinputhost") && !is_shell_host("code"));
+        assert!(is_launcher("epicgameslauncher") && !is_launcher("eldenring"));
     }
 
     #[test]

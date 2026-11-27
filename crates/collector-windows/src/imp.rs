@@ -6,13 +6,15 @@ use std::os::windows::process::CommandExt;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use nekostatus_agent_core::{Collector, RawForeground, RawSnapshot, Signal, SignalSender};
-use nekostatus_protocol::{Battery, MediaInfo, Platform, ScreenState};
+use nekostatus_agent_core::{Collector, RawApp, RawForeground, RawSnapshot, Signal, SignalSender};
+use nekostatus_protocol::{AppCategory, Battery, MediaInfo, Platform, ScreenState};
 use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSessionManager as SessionManager,
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as PlaybackStatus,
 };
+use windows_sys::Win32::Foundation::LPARAM;
 use windows_sys::Win32::Foundation::{CloseHandle, HWND};
+use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows_sys::Win32::Storage::FileSystem::{
     GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
 };
@@ -24,10 +26,17 @@ use windows_sys::Win32::System::Threading::{
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GW_OWNER, GWL_EXSTYLE, GetWindow, GetWindowLongPtrW, IsWindowVisible,
+    WS_EX_TOOLWINDOW,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
 };
 
-use crate::util::{category_from_path, exe_id, parse_netsh_ssid, unix_ms_to_filetime};
+use crate::util::{
+    category_from_path, engine_hint, exe_id, is_launcher, is_shell_host, parse_netsh_ssid,
+    unix_ms_to_filetime,
+};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const DESKTOP_SWITCHDESKTOP: u32 = 0x0100;
@@ -131,6 +140,44 @@ fn file_description(path: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// Windows that appear on the taskbar: visible, un-owned, not tool windows,
+/// not cloaked (other virtual desktops / suspended UWP), with a title.
+/// Returned in Z-order (front-most first).
+fn taskbar_windows() -> Vec<HWND> {
+    unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> windows_sys::core::BOOL {
+        // SAFETY: lparam is the &mut Vec passed to EnumWindows below, alive for the call.
+        let out = unsafe { &mut *(lparam as *mut Vec<HWND>) };
+        // SAFETY: plain queries on a window handle supplied by EnumWindows.
+        unsafe {
+            if IsWindowVisible(hwnd) == 0 || !GetWindow(hwnd, GW_OWNER).is_null() {
+                return 1;
+            }
+            if (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32) & WS_EX_TOOLWINDOW != 0 {
+                return 1;
+            }
+            let mut cloaked: u32 = 0;
+            let hr = DwmGetWindowAttribute(
+                hwnd,
+                DWMWA_CLOAKED as u32,
+                (&mut cloaked as *mut u32).cast(),
+                std::mem::size_of::<u32>() as u32,
+            );
+            if hr == 0 && cloaked != 0 {
+                return 1;
+            }
+            if GetWindowTextLengthW(hwnd) <= 0 {
+                return 1;
+            }
+        }
+        out.push(hwnd);
+        1
+    }
+    let mut out: Vec<HWND> = Vec::new();
+    // SAFETY: the callback only touches `out` through lparam during this call.
+    unsafe { EnumWindows(Some(collect), &mut out as *mut Vec<HWND> as LPARAM) };
+    out
 }
 
 fn idle_secs() -> u64 {
@@ -272,6 +319,7 @@ fn netsh_ssid() -> Option<Option<String>> {
 #[derive(Default)]
 pub struct WindowsCollector {
     descriptions: HashMap<String, Option<String>>,
+    game_hints: HashMap<String, Option<AppCategory>>,
     wifi_cache: Option<(Instant, Option<Option<String>>)>,
 }
 
@@ -281,7 +329,32 @@ impl WindowsCollector {
     }
 
     fn foreground(&mut self) -> Option<RawForeground> {
-        let hwnd = foreground_hwnd();
+        self.describe(foreground_hwnd())
+    }
+
+    /// Category hint for an executable: launcher dirs, then engine files
+    /// next to it. Cached per path (directory listing happens once).
+    fn game_hint(&mut self, path: &str, app_id: &str) -> Option<AppCategory> {
+        if is_launcher(app_id) {
+            return None;
+        }
+        if let Some(c) = category_from_path(path) {
+            return Some(c);
+        }
+        *self.game_hints.entry(path.to_owned()).or_insert_with(|| {
+            let dir = std::path::Path::new(path).parent()?;
+            let files: Vec<String> = std::fs::read_dir(dir)
+                .ok()?
+                .flatten()
+                .take(4000)
+                .map(|e| e.file_name().to_string_lossy().to_lowercase())
+                .collect();
+            engine_hint(path, &files)
+        })
+    }
+
+    /// App info for any top-level window.
+    fn describe(&mut self, hwnd: HWND) -> Option<RawForeground> {
         if hwnd.is_null() {
             return None;
         }
@@ -300,8 +373,32 @@ impl WindowsCollector {
         };
         let mut raw = RawForeground::new(app_id, name);
         raw.title = title;
-        raw.category_hint = category_from_path(&path);
+        raw.category_hint = self.game_hint(&path, &raw.app_id);
         Some(raw)
+    }
+
+    /// Taskbar apps, front-most first, with the focused one flagged.
+    fn open_apps(&mut self) -> Vec<RawApp> {
+        let focused = foreground_hwnd();
+        let mut out = Vec::new();
+        for hwnd in taskbar_windows() {
+            let Some(app) = self.describe(hwnd) else {
+                continue;
+            };
+            if is_shell_host(&app.app_id)
+                || (app.app_id == "explorer" && app.title.as_deref() == Some("Program Manager"))
+            {
+                continue;
+            }
+            out.push(RawApp {
+                app,
+                focused: hwnd == focused,
+            });
+            if out.len() >= 24 {
+                break;
+            }
+        }
+        out
     }
 
     fn wifi(&mut self) -> Option<Option<String>> {
@@ -386,6 +483,7 @@ impl Collector for WindowsCollector {
             audio: None,
             wifi: self.wifi(),
             load_avg: None,
+            apps: if locked { Vec::new() } else { self.open_apps() },
         }
     }
 }

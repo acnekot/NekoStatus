@@ -11,9 +11,11 @@
 //!   heartbeat is built — logcat is only the trigger. If a ROM emits no
 //!   app-switch events at all, a 10 s screen-on fallback check takes over.
 
+pub mod games;
 pub mod labels;
 pub mod parse;
 
+use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -21,8 +23,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use nekostatus_agent_core::{Collector, RawForeground, RawSnapshot, Signal, SignalSender};
-use nekostatus_protocol::{AudioState, Battery, Platform, ScreenState};
+use nekostatus_agent_core::{Collector, RawApp, RawForeground, RawSnapshot, Signal, SignalSender};
+use nekostatus_protocol::{AppCategory, AudioState, Battery, Platform, ScreenState};
 
 use parse::LogEvent;
 
@@ -136,6 +138,21 @@ pub struct AndroidCollector {
     battery_dir: Option<PathBuf>,
     cached: RawSnapshot,
     wifi_cache: Option<(Instant, Option<Option<String>>)>,
+    /// package → is a game (publisher list or engine found inside the APK).
+    games: HashMap<String, bool>,
+    recents_cache: Option<(Instant, Vec<String>)>,
+}
+
+/// Is this package a game? Publisher prefix, else scan its APK(s) once.
+pub fn detect_game(package: &str) -> bool {
+    if games::is_publisher_game(package) {
+        return true;
+    }
+    let paths = sh("cmd", &["package", "path", package])
+        .or_else(|| sh("pm", &["path", package]))
+        .map(|o| games::parse_pm_path(&o))
+        .unwrap_or_default();
+    games::apks_contain_engine(&paths)
 }
 
 impl Default for AndroidCollector {
@@ -151,7 +168,53 @@ impl AndroidCollector {
             battery_dir: battery_dir(),
             cached: RawSnapshot::default(),
             wifi_cache: None,
+            games: HashMap::new(),
+            recents_cache: None,
         }
+    }
+
+    fn raw_app(&mut self, pkg: &str) -> RawForeground {
+        let is_game = *self
+            .games
+            .entry(pkg.to_owned())
+            .or_insert_with(|| detect_game(pkg));
+        let mut f = RawForeground::new(pkg, labels::label_for(pkg));
+        if is_game {
+            f.category_hint = Some(AppCategory::Game);
+        }
+        f
+    }
+
+    /// Recent tasks (cached 20 s), focused app first.
+    fn recent_apps(&mut self, focused: Option<&str>) -> Vec<RawApp> {
+        let fresh = self
+            .recents_cache
+            .as_ref()
+            .is_some_and(|(t, _)| t.elapsed() < Duration::from_secs(20));
+        if !fresh {
+            let list = dumpsys("activity", &["recents"])
+                .map(|d| parse::parse_recent_packages(&d))
+                .unwrap_or_default();
+            self.recents_cache = Some((Instant::now(), list));
+        }
+        let mut pkgs: Vec<String> = self
+            .recents_cache
+            .as_ref()
+            .map(|(_, l)| l.clone())
+            .unwrap_or_default();
+        if let Some(f) = focused {
+            pkgs.retain(|p| p != f);
+            if !parse::is_system_package(f) {
+                pkgs.insert(0, f.to_owned());
+            }
+        }
+        pkgs.truncate(10);
+        pkgs.iter()
+            .map(|p| RawApp {
+                app: self.raw_app(p),
+                focused: Some(p.as_str()) == focused,
+            })
+            .collect()
     }
 
     /// Screen on: ask ActivityManager (source of truth). Screen off / dumpsys
@@ -183,9 +246,13 @@ impl AndroidCollector {
     }
 
     fn full_sample(&mut self, screen_on: bool) -> RawSnapshot {
-        let foreground = self
-            .current_package(screen_on)
-            .map(|pkg| RawForeground::new(pkg.clone(), labels::label_for(&pkg)));
+        let pkg = self.current_package(screen_on);
+        let foreground = pkg.as_deref().map(|p| self.raw_app(p));
+        let apps = if screen_on {
+            self.recent_apps(pkg.as_deref())
+        } else {
+            self.cached.apps.clone()
+        };
         let power = dumpsys("power", &[]).unwrap_or_default();
         let screen = if !screen_on {
             ScreenState::Off
@@ -228,6 +295,7 @@ impl AndroidCollector {
             audio,
             wifi: self.wifi(),
             load_avg: None,
+            apps,
         }
     }
 
@@ -430,6 +498,22 @@ pub fn diagnose() -> String {
         "parsed    {:?} → {:?}",
         pkg,
         pkg.as_deref().map(labels::label_for)
+    );
+    if let Some(p) = pkg.as_deref() {
+        let _ = writeln!(
+            o,
+            "game      {} (publisher list: {})",
+            detect_game(p),
+            games::is_publisher_game(p)
+        );
+    }
+    let recents = dumpsys("activity", &["recents"])
+        .map(|d| parse::parse_recent_packages(&d))
+        .unwrap_or_default();
+    let _ = writeln!(
+        o,
+        "recents   {:?}",
+        recents.iter().take(8).collect::<Vec<_>>()
     );
 
     let _ = writeln!(o, "\n== power");

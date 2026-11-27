@@ -8,7 +8,7 @@ pub mod control;
 pub mod discord;
 pub mod runner;
 
-pub use collector::{Collector, RawSnapshot, Signal, SignalSender};
+pub use collector::{Collector, RawApp, RawSnapshot, Signal, SignalSender};
 pub use config::{AgentConfig, paths};
 pub use nekostatus_privacy::RawForeground;
 pub use runner::{preview, run};

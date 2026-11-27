@@ -16,6 +16,9 @@ impl DeviceSnapshot {
         if let Some(fg) = d.state.foreground.as_mut() {
             fg.title = None;
         }
+        for a in &mut d.state.apps {
+            a.app.title = None;
+        }
         if let Some(b) = d.state.battery.as_mut() {
             b.watts = None;
             b.temperature_c = None;

@@ -100,6 +100,57 @@ pub fn parse_resumed_package(dump: &str) -> Option<String> {
     None
 }
 
+static RECENT_A_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b[AI]=(?:\d+:)?([A-Za-z0-9_.]+)").expect("valid regex"));
+
+/// Launchers and system UI are not "apps in use".
+pub fn is_system_package(pkg: &str) -> bool {
+    pkg.contains("launcher")
+        || matches!(
+            pkg,
+            "com.miui.home"
+                | "com.android.systemui"
+                | "com.google.android.apps.nexuslauncher"
+                | "com.huawei.android.launcher"
+                | "com.oppo.launcher"
+                | "com.sec.android.app.launcher"
+                | "com.android.settings.intelligence"
+                | "android"
+        )
+}
+
+/// `dumpsys activity recents` → packages of recent tasks, most recent first.
+pub fn parse_recent_packages(dump: &str) -> Vec<String> {
+    fn push(out: &mut Vec<String>, p: &str) {
+        if is_package(p) && !is_system_package(p) && !out.iter().any(|o| o == p) {
+            out.push(p.to_owned());
+        }
+    }
+    let mut out: Vec<String> = Vec::new();
+    for line in dump
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.starts_with("* Recent #"))
+    {
+        if line.contains("type=home") || line.contains("type=recents") {
+            continue;
+        }
+        if let Some(c) = RECENT_A_RE.captures(line) {
+            push(&mut out, &c[1]);
+        }
+    }
+    if out.is_empty() {
+        for line in dump.lines().map(str::trim) {
+            if let Some(rest) = line.strip_prefix("realActivity=")
+                && let Some((pkg, _)) = rest.trim_start_matches('{').split_once('/')
+            {
+                push(&mut out, pkg);
+            }
+        }
+    }
+    out
+}
+
 /// `dumpsys power` → is the device awake (screen on)?
 pub fn parse_awake(dump: &str) -> Option<bool> {
     dump.lines().find_map(|l| {
@@ -422,6 +473,32 @@ mod tests {
             Some(LogEvent::Resumed(Some("com.tencent.mm".into())))
         );
         assert_eq!(parse_logcat_line("--------- beginning of events"), None);
+    }
+
+    #[test]
+    fn recents() {
+        let d = r#"
+  Recent tasks:
+  * Recent #0: Task{d2b3c6 #1234 type=standard A=10213:com.tencent.mm U=0 visible=true mode=fullscreen sz=1}
+    realActivity=com.tencent.mm/.ui.LauncherUI
+  * Recent #1: Task{a1 #2 type=home I=com.miui.home/.launcher.Launcher U=0 visible=false sz=1}
+  * Recent #2: Task{b2 #3 type=standard A=10301:com.netease.cloudmusic U=0 sz=1}
+  * Recent #3: Task{c3 #4 type=standard A=10213:com.tencent.mm U=0 sz=1}
+  * Recent #4: Task{d4 #5 type=standard A=10055:com.sukisu.ultra U=0 sz=1}
+"#;
+        assert_eq!(
+            parse_recent_packages(d),
+            vec![
+                "com.tencent.mm",
+                "com.netease.cloudmusic",
+                "com.sukisu.ultra"
+            ]
+        );
+        let old = "  realActivity=com.spotify.music/.MainActivity\n  realActivity={com.xingin.xhs/com.xingin.xhs.index.v2.IndexActivityV2}\n";
+        assert_eq!(
+            parse_recent_packages(old),
+            vec!["com.spotify.music", "com.xingin.xhs"]
+        );
     }
 
     #[test]

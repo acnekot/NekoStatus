@@ -12,7 +12,8 @@ use std::time::Duration;
 
 use nekostatus_privacy::PrivacyEngine;
 use nekostatus_protocol::{
-    DeviceState, Heartbeat, HeartbeatAck, NetworkZone, OverrideMode, OverrideRequest, Platform,
+    DeviceState, ForegroundApp, Heartbeat, HeartbeatAck, MAX_OPEN_APPS, NetworkZone, OpenApp,
+    OverrideMode, OverrideRequest, Platform,
 };
 use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep_until};
@@ -22,6 +23,7 @@ use crate::collector::{Collector, RawSnapshot, Signal};
 use crate::config::{AgentConfig, paths};
 use crate::control::{self, AgentStatus, ControlRequest, ControlResponse};
 use crate::discord::{self, RpcHandle, RpcUpdate};
+use nekostatus_privacy::RawForeground;
 
 const MAX_DEBOUNCE_WAIT: Duration = Duration::from_secs(10);
 const MAX_BACKOFF: Duration = Duration::from_secs(120);
@@ -37,6 +39,7 @@ pub struct HeartbeatBuilder {
     pub privacy: PrivacyEngine,
     pub labels: HashMap<String, String>,
     pub report_zone: bool,
+    pub report_apps: bool,
     pub platform: Platform,
     pub device_name: String,
     seq: u64,
@@ -49,20 +52,46 @@ impl HeartbeatBuilder {
             labels: cfg.app_labels.clone(),
             report_zone: !(cfg.privacy.network.home.is_empty()
                 && cfg.privacy.network.work.is_empty()),
+            report_apps: cfg.report_open_apps,
             platform,
             device_name,
             seq: 0,
         })
     }
 
+    fn sanitize(&self, mut f: RawForeground) -> ForegroundApp {
+        if let Some(label) = self.labels.get(&f.app_id) {
+            f.app_name = label.clone();
+        }
+        self.privacy.sanitize_foreground(&f).app
+    }
+
+    /// Sanitize the app list: blacklisted apps collapse into one private
+    /// entry, duplicates (same app id) are merged.
+    fn sanitize_apps(&self, raw: Vec<crate::collector::RawApp>) -> Vec<OpenApp> {
+        let mut out: Vec<OpenApp> = Vec::new();
+        for r in raw {
+            let app = self.sanitize(r.app);
+            match out.iter_mut().find(|o| o.app.app_id == app.app_id) {
+                Some(existing) => existing.focused |= r.focused,
+                None => out.push(OpenApp {
+                    app,
+                    focused: r.focused,
+                }),
+            }
+        }
+        out.truncate(MAX_OPEN_APPS);
+        out
+    }
+
     pub fn build(&mut self, raw: RawSnapshot) -> Heartbeat {
         self.seq += 1;
-        let foreground = raw.foreground.map(|mut f| {
-            if let Some(label) = self.labels.get(&f.app_id) {
-                f.app_name = label.clone();
-            }
-            self.privacy.sanitize_foreground(&f).app
-        });
+        let foreground = raw.foreground.map(|f| self.sanitize(f));
+        let apps = if self.report_apps {
+            self.sanitize_apps(raw.apps)
+        } else {
+            Vec::new()
+        };
         let network = match raw.wifi {
             Some(ssid) if self.report_zone => Some(self.privacy.map_network(ssid.as_deref())),
             _ => None,
@@ -83,6 +112,7 @@ impl HeartbeatBuilder {
                 audio: raw.audio,
                 network,
                 load_avg: raw.load_avg,
+                apps,
             },
         }
     }
@@ -320,6 +350,44 @@ mod tests {
         }))
         .unwrap();
         assert!(!json.contains("Neko-5G"), "SSID must never be sent");
+    }
+
+    #[test]
+    fn app_list_is_sanitized_and_private_apps_collapse() {
+        use crate::collector::RawApp;
+        let mut b = builder("[[privacy.allow]]\napp = \"code\"\n");
+        let app = |id: &str, name: &str, title: &str, focused| RawApp {
+            app: RawForeground::new(id, name).title(title),
+            focused,
+        };
+        let hb = b.build(RawSnapshot {
+            apps: vec![
+                app("code", "VS Code", "main.rs", true),
+                app("chrome", "Chrome", "secret tab", false),
+                app("weixin", "微信", "小明", false),
+                app("1password", "1Password", "Vault", false),
+                app("code", "VS Code", "other.rs", false),
+            ],
+            ..Default::default()
+        });
+        let apps = hb.state.apps;
+        assert_eq!(apps.len(), 3, "{apps:?}");
+        assert_eq!(apps[0].app.title.as_deref(), Some("main.rs"));
+        assert!(apps[0].focused);
+        assert!(apps[1].app.title.is_none(), "chrome not allow-listed");
+        assert!(
+            apps[2].app.private,
+            "wechat + 1password collapse into one private entry"
+        );
+        let json = serde_json::to_string(&apps).unwrap();
+        assert!(!json.contains("小明") && !json.contains("Vault") && !json.contains("secret"));
+
+        let mut off = builder("report_open_apps = false");
+        let hb = off.build(RawSnapshot {
+            apps: vec![app("code", "VS Code", "x", true)],
+            ..Default::default()
+        });
+        assert!(hb.state.apps.is_empty());
     }
 
     #[test]

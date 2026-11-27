@@ -210,6 +210,24 @@ pub struct DeviceState {
     /// 1-minute load average (Linux/macOS), purely informational.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub load_avg: Option<f32>,
+    /// Apps in use on this device: open taskbar windows (desktop) or recent
+    /// tasks (phone). Sanitized like `foreground`; blacklisted ones are
+    /// collapsed into a single private entry.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub apps: Vec<OpenApp>,
+}
+
+/// Upper bound for [`DeviceState::apps`].
+pub const MAX_OPEN_APPS: usize = 16;
+
+/// One entry of a device's app list.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OpenApp {
+    #[serde(flatten)]
+    pub app: ForegroundApp,
+    /// The app currently in front.
+    #[serde(default)]
+    pub focused: bool,
 }
 
 impl DeviceState {
@@ -272,6 +290,14 @@ impl Heartbeat {
         }
         if let Some(b) = self.state.battery.as_mut() {
             b.percent = b.percent.min(100);
+        }
+        self.state.apps.truncate(MAX_OPEN_APPS);
+        for a in &mut self.state.apps {
+            truncate_chars(&mut a.app.app_id, MAX_NAME_LEN);
+            truncate_chars(&mut a.app.app_name, MAX_NAME_LEN);
+            if let Some(t) = a.app.title.as_mut() {
+                truncate_chars(t, MAX_TEXT_LEN);
+            }
         }
     }
 }

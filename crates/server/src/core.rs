@@ -79,6 +79,17 @@ impl Core {
         }
         d.last_seen = now;
         d.state = hb.state;
+        // Give every app a category so clients can colour / badge them.
+        if let Some(fg) = d.state.foreground.as_mut()
+            && fg.category.is_none()
+        {
+            fg.category = Some(classify(fg));
+        }
+        for a in &mut d.state.apps {
+            if a.app.category.is_none() {
+                a.app.category = Some(classify(&a.app));
+            }
+        }
         Some(d.clone())
     }
 

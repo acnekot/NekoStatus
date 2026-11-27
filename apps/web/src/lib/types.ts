@@ -62,6 +62,12 @@ export interface DeviceSnapshot {
   audio?: { output: AudioOutput; in_call: boolean };
   network?: NetworkZone;
   load_avg?: number;
+  /** Open taskbar windows (desktop) / recent tasks (phone). */
+  apps?: OpenApp[];
+}
+
+export interface OpenApp extends ForegroundApp {
+  focused?: boolean;
 }
 
 export interface Activity {

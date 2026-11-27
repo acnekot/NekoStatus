@@ -59,6 +59,10 @@ fn coding_hb() -> Value {
     json!({
         "platform": "macos", "sent_at": 0, "device_name": "MacBook Pro",
         "foreground": {"app_id": "com.microsoft.VSCode", "app_name": "VS Code", "title": "main.rs — nekostatus"},
+        "apps": [
+            {"app_id": "com.microsoft.VSCode", "app_name": "VS Code", "title": "main.rs — nekostatus", "focused": true},
+            {"app_id": "steam_app_1245620", "app_name": "ELDEN RING"}
+        ],
         "idle_secs": 1,
         "network": "home",
         "battery": {"percent": 80, "charging": true, "watts": 30.5}
@@ -119,6 +123,15 @@ async fn state_is_redacted_for_public_and_full_for_friends() {
         "main.rs — nekostatus"
     );
     assert_eq!(friend["activity"]["context"], "main.rs — nekostatus");
+
+    // App list: categories filled in server-side, titles friend-only.
+    let apps = &friend["devices"][0]["apps"];
+    assert_eq!(apps[0]["focused"], true);
+    assert_eq!(apps[0]["category"], "coding");
+    assert_eq!(apps[1]["category"], "game");
+    assert_eq!(apps[0]["title"], "main.rs — nekostatus");
+    assert!(public["devices"][0]["apps"][0].get("title").is_none());
+    assert_eq!(public["devices"][0]["apps"][1]["app_name"], "ELDEN RING");
 
     let (_, wrong) = call(&app, get("/api/v1/state?key=guess")).await;
     assert_eq!(wrong["audience"], "public");

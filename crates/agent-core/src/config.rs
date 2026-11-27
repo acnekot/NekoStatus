@@ -24,6 +24,8 @@ pub struct AgentConfig {
     pub control_socket: Option<String>,
     /// Friendly names for app ids (mainly Android package names).
     pub app_labels: HashMap<String, String>,
+    /// Also report the list of open apps (taskbar windows / recent tasks).
+    pub report_open_apps: bool,
     /// On-device privacy rules (same schema as `privacy.example.toml`).
     pub privacy: PrivacyConfig,
     pub discord: DiscordRpcConfig,
@@ -39,6 +41,7 @@ impl Default for AgentConfig {
             keepalive_secs: 45,
             control_socket: None,
             app_labels: HashMap::new(),
+            report_open_apps: true,
             privacy: PrivacyConfig::default(),
             discord: DiscordRpcConfig::default(),
         }

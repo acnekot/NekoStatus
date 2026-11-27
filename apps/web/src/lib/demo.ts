@@ -85,9 +85,25 @@ function scenes(now: number, t0: number): Scene[] {
       activity: act("deep_flow", "深度心流中 · 已专注 52 分钟", "VS Code", "engine.rs — nekostatus"),
       sinceMin: 52,
       devices: [
-        mac(now, { foreground: { app_id: "com.microsoft.VSCode", app_name: "VS Code", title: "engine.rs — nekostatus", category: "coding" }, audio: { output: "headphones", in_call: false } }),
+        mac(now, {
+          foreground: { app_id: "com.microsoft.VSCode", app_name: "VS Code", title: "engine.rs — nekostatus", category: "coding" },
+          audio: { output: "headphones", in_call: false },
+          apps: [
+            { app_id: "com.microsoft.VSCode", app_name: "VS Code", title: "engine.rs — nekostatus", category: "coding", focused: true },
+            { app_id: "com.mitchellh.ghostty", app_name: "Ghostty", category: "terminal" },
+            { app_id: "com.google.Chrome", app_name: "Chrome", category: "browser" },
+            { app_id: "com.spotify.client", app_name: "Spotify", category: "music" },
+            { app_id: "private", app_name: "私事", category: "private", private: true },
+          ],
+        }),
         linux(now),
-        phone(now),
+        phone(now, {
+          apps: [
+            { app_id: "com.xingin.xhs", app_name: "小红书", category: "social" },
+            { app_id: "com.miHoYo.Yuanshen", app_name: "原神", category: "game" },
+            { app_id: "tv.danmaku.bili", app_name: "哔哩哔哩", category: "video" },
+          ],
+        }),
       ],
       primary: "mac", reason: "active_desktop", playing: { device: "mac", song: 0 }, discord: discordIdle,
     },
@@ -97,7 +113,15 @@ function scenes(now: number, t0: number): Scene[] {
       sinceMin: 38,
       devices: [
         mac(now, { screen: "locked", idle_secs: 2400 }),
-        linux(now, { screen: "on", idle_secs: 0, load_avg: 5.8, foreground: { app_id: "steam_app_1245620", app_name: "ELDEN RING", category: "game" } }),
+        linux(now, {
+          screen: "on", idle_secs: 0, load_avg: 5.8,
+          foreground: { app_id: "steam_app_1245620", app_name: "ELDEN RING", category: "game" },
+          apps: [
+            { app_id: "steam_app_1245620", app_name: "ELDEN RING", category: "game", focused: true },
+            { app_id: "discord", app_name: "Discord", category: "chat" },
+            { app_id: "steam", app_name: "Steam", category: "other" },
+          ],
+        }),
         phone(now),
       ],
       primary: "linux", reason: "active_desktop",

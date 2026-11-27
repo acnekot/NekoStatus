@@ -22,6 +22,16 @@ fn sample_view() -> InferredView {
             .with_category(AppCategory::Coding),
     );
     mac.state.network = Some(NetworkZone::Home);
+    mac.state.apps = vec![
+        OpenApp {
+            app: ForegroundApp::new("code", "VS Code").with_title("main.rs — nekostatus"),
+            focused: true,
+        },
+        OpenApp {
+            app: ForegroundApp::new("chrome", "Chrome").with_title("Inbox"),
+            focused: false,
+        },
+    ];
     mac.state.load_avg = Some(1.5);
     mac.state.battery = Some(Battery {
         percent: 80,
@@ -180,6 +190,11 @@ fn public_redaction_strips_friend_only_fields() {
     assert!(fg.title.is_none());
     assert_eq!(fg.app_name, "VS Code");
     assert!(mac.state.network.is_none());
+    assert_eq!(mac.state.apps.len(), 2, "app names stay public");
+    assert!(
+        mac.state.apps.iter().all(|a| a.app.title.is_none()),
+        "titles are friend-only"
+    );
     assert!(mac.state.load_avg.is_none());
     let b = mac.state.battery.as_ref().unwrap();
     assert_eq!(b.percent, 80);

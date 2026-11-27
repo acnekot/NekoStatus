@@ -28,6 +28,14 @@ pub struct RawSnapshot {
     /// `Some(None)` = definitely not on Wi-Fi. `Some(Some(ssid))` = connected.
     pub wifi: Option<Option<String>>,
     pub load_avg: Option<f32>,
+    /// Apps in use (taskbar windows / recent tasks), most relevant first.
+    pub apps: Vec<RawApp>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RawApp {
+    pub app: RawForeground,
+    pub focused: bool,
 }
 
 /// Implemented per platform. All methods may block; the runtime calls them
