@@ -1,0 +1,8 @@
+[Unit]
+Description=Mirror the NEKOSTATUS module update channel
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/nekostatus/module-mirror.sh

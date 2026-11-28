@@ -49,7 +49,7 @@ package_android() {
   local stage="$DIST/stage-android"
   rm -rf "$stage" && mkdir -p "$stage/system/bin"
   cp -R apps/android-module/. "$stage/"
-  rm -f "$stage/update.json"
+  rm -f "$stage/update.json" "$stage/changelog.md"
   cp target/aarch64-linux-android/release/nekostatus-agent "$stage/system/bin/"
   cp config/agent.example.toml "$stage/agent.example.toml"
   sed -i.bak "s/^version=.*/version=$VERSION/" "$stage/module.prop" && rm -f "$stage/module.prop.bak"
