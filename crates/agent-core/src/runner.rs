@@ -353,7 +353,7 @@ mod tests {
     }
 
     #[test]
-    fn app_list_is_sanitized_and_private_apps_collapse() {
+    fn app_list_is_sanitized_and_deduped() {
         use crate::collector::RawApp;
         let mut b = builder("[[privacy.allow]]\napp = \"code\"\n");
         let app = |id: &str, name: &str, title: &str, focused| RawApp {
@@ -371,14 +371,13 @@ mod tests {
             ..Default::default()
         });
         let apps = hb.state.apps;
-        assert_eq!(apps.len(), 3, "{apps:?}");
+        assert_eq!(apps.len(), 4, "{apps:?}");
         assert_eq!(apps[0].app.title.as_deref(), Some("main.rs"));
         assert!(apps[0].focused);
         assert!(apps[1].app.title.is_none(), "chrome not allow-listed");
-        assert!(
-            apps[2].app.private,
-            "wechat + 1password collapse into one private entry"
-        );
+        assert_eq!(apps[2].app.app_name, "微信", "sensitive apps keep their name");
+        assert!(!apps[2].app.private && apps[2].app.title.is_none());
+        assert_eq!(apps[3].app.app_name, "1Password");
         let json = serde_json::to_string(&apps).unwrap();
         assert!(!json.contains("小明") && !json.contains("Vault") && !json.contains("secret"));
 
@@ -401,10 +400,23 @@ mod tests {
     }
 
     #[test]
-    fn blacklisted_app_becomes_private() {
+    fn sensitive_app_shows_name_only() {
         let mut b = builder("");
         let hb = b.build(RawSnapshot {
             foreground: Some(RawForeground::new("com.tencent.mm", "微信").title("小明")),
+            ..Default::default()
+        });
+        let fg = hb.state.foreground.unwrap();
+        assert!(!fg.private);
+        assert_eq!(fg.app_name, "微信");
+        assert!(fg.title.is_none());
+    }
+
+    #[test]
+    fn user_blacklist_becomes_private() {
+        let mut b = builder("[[privacy.deny]]\napp = \"com.example.diary\"\n");
+        let hb = b.build(RawSnapshot {
+            foreground: Some(RawForeground::new("com.example.diary", "Diary").title("x")),
             ..Default::default()
         });
         assert!(hb.state.foreground.unwrap().private);

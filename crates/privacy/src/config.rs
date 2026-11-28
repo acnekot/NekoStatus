@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 pub struct PrivacyConfig {
     /// 严格隐私: never report any window title, even for allow-listed apps.
     pub strict: bool,
-    /// Merge the built-in blacklist (password managers, banks, chat apps,
-    /// incognito windows) with the user's rules.
+    /// Built-in sensitive list (password managers, banks, chat apps,
+    /// incognito windows): their titles are never reported.
     pub use_builtin_rules: bool,
     /// Titles longer than this are cut.
     pub max_title_len: usize,
@@ -17,7 +17,7 @@ pub struct PrivacyConfig {
     pub redact_emails: bool,
     /// Apps whose titles may be reported. Anything not listed: app name only.
     pub allow: Vec<AllowRule>,
-    /// Blacklist: matching apps/windows become "处理私事中".
+    /// User blacklist: matching apps/windows become "处理私事中".
     pub deny: Vec<DenyRule>,
     pub network: NetworkConfig,
 }

@@ -27,7 +27,8 @@
 
 隐私
   默认不上报任何窗口标题；只有 agent.toml 里 [[privacy.allow]] 列出的应用才会带标题。
-  密码管理器、银行、微信/QQ/Telegram 等聊天软件、无痕窗口一律显示为“处理私事中”。
+  密码管理器、银行、微信/QQ/Telegram 等聊天软件、无痕窗口只显示应用名，标题永不上报；
+  只有你自己在 [[privacy.deny]] 里写的规则才会显示为“处理私事中”。
   Wi-Fi 名称只在本机映射成 home / work / away，从不上传。
 
 Discord Rich Presence

@@ -1,5 +1,5 @@
 use nekostatus_privacy::*;
-use nekostatus_protocol::{AppCategory, ForegroundApp, NetworkZone};
+use nekostatus_protocol::{AppCategory, NetworkZone};
 
 const EXAMPLE: &str = include_str!("../../../config/privacy.example.toml");
 
@@ -63,7 +63,7 @@ fn strict_mode_suppresses_all_titles() {
 }
 
 #[test]
-fn password_managers_become_private() {
+fn password_managers_show_name_without_title() {
     let e = engine();
     for (id, name) in [
         ("com.1password.1password", "1Password"),
@@ -75,30 +75,46 @@ fn password_managers_become_private() {
         let s = e.sanitize_foreground(&raw(id, name, "Vault — all items"));
         assert_eq!(
             s.decision,
-            Decision::Private(PrivateReason::PasswordManager),
+            Decision::Sensitive(PrivateReason::PasswordManager),
             "{id}"
         );
-        assert_eq!(s.app, ForegroundApp::private_placeholder());
+        assert_eq!(s.app.app_name, name);
+        assert!(s.app.title.is_none());
+        assert!(!s.app.private);
     }
 }
 
 #[test]
-fn banking_and_chat_become_private() {
+fn banking_and_chat_show_name_without_title() {
     let e = engine();
     let s = e.sanitize_foreground(&raw("com.cmbchina.Bank", "招商银行", "转账"));
-    assert_eq!(s.decision, Decision::Private(PrivateReason::Finance));
+    assert_eq!(s.decision, Decision::Sensitive(PrivateReason::Finance));
     let s = e.sanitize_foreground(&raw("com.eg.android.AlipayGphone", "支付宝", ""));
-    assert_eq!(s.decision, Decision::Private(PrivateReason::Finance));
+    assert_eq!(s.decision, Decision::Sensitive(PrivateReason::Finance));
     let s = e.sanitize_foreground(&raw("com.tencent.xinWeChat", "微信", "小明"));
-    assert_eq!(s.decision, Decision::Private(PrivateReason::Chat));
+    assert_eq!(s.decision, Decision::Sensitive(PrivateReason::Chat));
     assert!(s.app.title.is_none());
-    assert_eq!(s.app.app_name, "私事");
+    assert_eq!(s.app.app_name, "微信");
     let s = e.sanitize_foreground(&raw("org.telegram.messenger", "Telegram", "Alice"));
-    assert_eq!(s.decision, Decision::Private(PrivateReason::Chat));
+    assert_eq!(s.decision, Decision::Sensitive(PrivateReason::Chat));
 }
 
 #[test]
-fn incognito_windows_are_private_even_for_unlisted_browsers() {
+fn sensitive_titles_stay_hidden_even_when_allow_listed() {
+    let e = PrivacyEngine::from_toml(
+        r#"
+[[allow]]
+app = "com.tencent.xinWeChat"
+"#,
+    )
+    .unwrap();
+    let s = e.sanitize_foreground(&raw("com.tencent.xinWeChat", "微信", "小明"));
+    assert!(s.app.title.is_none());
+    assert_eq!(s.decision, Decision::Sensitive(PrivateReason::Chat));
+}
+
+#[test]
+fn incognito_windows_hide_the_title() {
     let e = engine();
     for title in [
         "New Tab - Google Chrome (Incognito)",
@@ -110,15 +126,17 @@ fn incognito_windows_are_private_even_for_unlisted_browsers() {
         let s = e.sanitize_foreground(&raw("com.google.Chrome", "Chrome", title));
         assert_eq!(
             s.decision,
-            Decision::Private(PrivateReason::Incognito),
+            Decision::Sensitive(PrivateReason::Incognito),
             "{title}"
         );
+        assert_eq!(s.app.app_name, "Chrome");
+        assert!(s.app.title.is_none());
     }
     let mut r = RawForeground::new("org.mozilla.firefox", "Firefox");
     r.incognito = true;
     assert_eq!(
         e.sanitize_foreground(&r).decision,
-        Decision::Private(PrivateReason::Incognito)
+        Decision::Sensitive(PrivateReason::Incognito)
     );
 }
 

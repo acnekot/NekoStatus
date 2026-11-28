@@ -1,13 +1,14 @@
 //! On-device redaction engine ("防社死").
 //!
 //! Policy, in order:
-//! 1. **Blacklist** (built-in + user `[[deny]]`): password managers, banking,
-//!    chat apps, incognito windows, custom title regexes → the whole
-//!    foreground app is replaced by [`ForegroundApp::private_placeholder`]
-//!    ("处理私事中").
-//! 2. **Default deny for titles**: only apps on the `[[allow]]` list may send
+//! 1. **Sensitive apps** (built-in list: password managers, banking, chat
+//!    apps, incognito windows): the app name is shown, the title never is —
+//!    not even when the app is allow-listed.
+//! 2. **User blacklist** (`[[deny]]`): the whole foreground app is replaced
+//!    by [`ForegroundApp::private_placeholder`] ("处理私事中").
+//! 3. **Default deny for titles**: only apps on the `[[allow]]` list may send
 //!    their window title, and never in strict mode.
-//! 3. Titles that pass are trimmed, e-mail-redacted and length-capped.
+//! 4. Titles that pass are trimmed, e-mail-redacted and length-capped.
 //!
 //! Wi-Fi SSIDs are mapped to `home / work / away` here and never leave the
 //! device.
@@ -72,7 +73,9 @@ pub enum Decision {
     TitleAllowed,
     /// Default: app name only.
     AppOnly,
-    /// Blacklisted: replaced by the private placeholder.
+    /// Built-in sensitive app/window: app name only, title always dropped.
+    Sensitive(PrivateReason),
+    /// User blacklist: replaced by the private placeholder.
     Private(PrivateReason),
 }
 
@@ -87,6 +90,8 @@ struct CompiledDeny {
     app: Option<String>,
     title: Option<Regex>,
     reason: PrivateReason,
+    /// Built-in rules only hide the title; user rules hide the whole app.
+    builtin: bool,
 }
 
 impl CompiledDeny {
@@ -140,6 +145,7 @@ impl PrivacyEngine {
                     app: Some((*app).to_owned()),
                     title: None,
                     reason: *reason,
+                    builtin: true,
                 });
             }
             for (title, reason) in builtin::DENY_TITLES {
@@ -147,6 +153,7 @@ impl PrivacyEngine {
                     app: None,
                     title: Some(compile_regex(title)?),
                     reason: *reason,
+                    builtin: true,
                 });
             }
         }
@@ -158,6 +165,7 @@ impl PrivacyEngine {
                 app: rule.app.clone(),
                 title: rule.title.as_deref().map(compile_regex).transpose()?,
                 reason: rule.reason,
+                builtin: false,
             });
         }
         Ok(Self {
@@ -186,12 +194,17 @@ impl PrivacyEngine {
 
     /// Redact one foreground app.
     pub fn sanitize_foreground(&self, raw: &RawForeground) -> Sanitized {
-        if raw.incognito {
-            return private(PrivateReason::Incognito);
-        }
-        if let Some(rule) = self.deny.iter().find(|r| r.matches(raw)) {
+        if let Some(rule) = self.deny.iter().find(|r| !r.builtin && r.matches(raw)) {
             return private(rule.reason);
         }
+        let sensitive = if raw.incognito {
+            Some(PrivateReason::Incognito)
+        } else {
+            self.deny
+                .iter()
+                .find(|r| r.builtin && r.matches(raw))
+                .map(|r| r.reason)
+        };
 
         let rule = self
             .allow
@@ -207,12 +220,14 @@ impl PrivacyEngine {
         app.category = rule.and_then(|r| r.category).or(raw.category_hint);
 
         let title = match rule {
-            Some(r) if r.title && !self.strict => {
+            Some(r) if r.title && !self.strict && sensitive.is_none() => {
                 raw.title.as_deref().and_then(|t| self.clean_title(t))
             }
             _ => None,
         };
-        let decision = if title.is_some() {
+        let decision = if let Some(reason) = sensitive {
+            Decision::Sensitive(reason)
+        } else if title.is_some() {
             Decision::TitleAllowed
         } else {
             Decision::AppOnly

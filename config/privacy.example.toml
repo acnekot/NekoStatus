@@ -1,11 +1,12 @@
 # NEKOSTATUS on-device privacy rules.
 #
 # Default deny: apps NOT listed under [[allow]] report their app name only,
-# never their window title. Blacklisted apps/windows ([[deny]] + built-ins)
-# are replaced entirely by "处理私事中".
+# never their window title. Built-in sensitive apps (password managers, banks,
+# chat apps, incognito windows) never send a title, even if allow-listed.
+# Only your own [[deny]] rules hide an app entirely ("处理私事中").
 
 strict = false             # true = never send any window title
-use_builtin_rules = true   # password managers, banks, chat apps, incognito windows
+use_builtin_rules = true   # never send titles of password managers, banks, chat apps, incognito
 max_title_len = 80
 redact_emails = true       # foo@bar.com in a title -> [email]
 

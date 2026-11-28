@@ -115,5 +115,6 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings
 - **Overrides**: stealth (public sees a genuine-looking offline state; friends
   with `?key=` see the truth), focus (DND, no pokes), custom text.
 - **Privacy**: unlisted apps never send titles; password managers, banks,
-  chat apps, incognito windows and custom regexes become “处理私事中”; Wi-Fi
+  chat apps and incognito windows never send titles even when allow-listed;
+  only your own `[[deny]]` rules turn an app into “处理私事中”; Wi-Fi
   SSIDs are mapped to `home / work / away` on-device and never sent.
