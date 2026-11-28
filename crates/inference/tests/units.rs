@@ -87,7 +87,7 @@ fn config_defaults_and_partial_override() {
     let c = InferenceConfig::default();
     assert_eq!(c.offline_after_ms, 90_000);
     assert_eq!(c.desktop_idle_secs, 45);
-    assert_eq!(c.hysteresis_ms, 10_000);
+    assert_eq!(c.hysteresis_ms, 3_000);
     assert_eq!(c.deep_flow_ms, 45 * 60_000);
     let c: InferenceConfig =
         serde_json::from_str(r#"{"hysteresis_ms": 5000, "utc_offset_secs": 28800}"#).unwrap();

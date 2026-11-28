@@ -16,7 +16,7 @@ pub struct AgentConfig {
     pub token: String,
     /// Display name; defaults to the host name.
     pub device_name: Option<String>,
-    /// Quiet period after a window/app switch before reporting. (2.5 s)
+    /// Quiet period after a window/app switch before reporting. (0.8 s, capped at 1.5 s)
     pub debounce_ms: u64,
     /// Heartbeat interval when nothing changes. (45 s; must stay < 90 s)
     pub keepalive_secs: u64,
@@ -37,7 +37,7 @@ impl Default for AgentConfig {
             server: String::new(),
             token: String::new(),
             device_name: None,
-            debounce_ms: 2500,
+            debounce_ms: 800,
             keepalive_secs: 45,
             control_socket: None,
             app_labels: HashMap::new(),
@@ -78,7 +78,8 @@ impl AgentConfig {
         cfg.server = cfg.server.trim().trim_end_matches('/').to_owned();
         cfg.token = cfg.token.trim().to_owned();
         cfg.keepalive_secs = cfg.keepalive_secs.clamp(10, 80);
-        cfg.debounce_ms = cfg.debounce_ms.min(30_000);
+        // Old configs shipped 2500; anything above 1.5 s only makes the page lag.
+        cfg.debounce_ms = cfg.debounce_ms.min(1_500);
         Ok(cfg)
     }
 

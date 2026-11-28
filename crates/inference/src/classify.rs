@@ -7,6 +7,15 @@ use nekostatus_protocol::text::wildcard_match;
 use nekostatus_protocol::{AppCategory, ForegroundApp};
 
 const TABLE: &[(AppCategory, &[&str])] = &[
+    // Mobile AI chat apps share names with desktop coding tools; pin them first.
+    (
+        AppCategory::Chat,
+        &[
+            "com.anthropic.claude",
+            "com.openai.chatgpt",
+            "com.deepseek.chat",
+        ],
+    ),
     (
         AppCategory::Music,
         &[
@@ -38,6 +47,27 @@ const TABLE: &[(AppCategory, &[&str])] = &[
         AppCategory::Coding,
         &[
             "devenv",
+            "antigravity",
+            "com.google.antigravity*",
+            "google antigravity",
+            "t3 code",
+            "t3code",
+            "t3-code",
+            "t3 code (*",
+            "claude",
+            "claude code",
+            "claude-code",
+            "com.anthropic.claudefordesktop",
+            "codex",
+            "com.openai.codex",
+            "gemini cli",
+            "windsurf",
+            "com.exafunction.windsurf",
+            "kiro",
+            "dev.kiro.*",
+            "qoder",
+            "codebuddy",
+            "positron",
             "idea64",
             "pycharm64",
             "webstorm64",

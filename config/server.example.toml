@@ -16,7 +16,7 @@ friend_keys = ["change-me-too"]
 trust_proxy = false
 # Extra origins allowed to call the API from a browser ("*" = any).
 cors_origins = []
-tick_secs = 5
+tick_secs = 1
 
 [profile]
 name = "Neko"
@@ -34,7 +34,7 @@ global_per_minute = 30
 utc_offset_secs = 28800          # UTC+8
 offline_after_ms = 90000
 desktop_idle_secs = 45
-hysteresis_ms = 10000
+hysteresis_ms = 3000 
 deep_flow_ms = 2700000           # 45 min
 coding_grace_ms = 300000
 late_night = { start_min = 0, end_min = 300 }                 # 00:00–05:00

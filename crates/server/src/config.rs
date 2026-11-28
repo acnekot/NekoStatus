@@ -41,7 +41,7 @@ impl Default for Config {
             friend_keys: Vec::new(),
             trust_proxy: false,
             cors_origins: Vec::new(),
-            tick_secs: 5,
+            tick_secs: 1,
             profile: ProfileConfig::default(),
             poke: PokeConfig::default(),
             inference: InferenceConfig::default(),

@@ -102,6 +102,46 @@ pub fn is_launcher(app_id: &str) -> bool {
 }
 
 /// Executables whose top-level windows are shell plumbing, not apps.
+/// Console hosts whose window title tells which CLI is running inside.
+fn is_terminal_host(app_id: &str) -> bool {
+    matches!(
+        app_id,
+        "windowsterminal"
+            | "wt"
+            | "openconsole"
+            | "conhost"
+            | "cmd"
+            | "powershell"
+            | "pwsh"
+            | "mintty"
+            | "alacritty"
+            | "wezterm-gui"
+            | "tabby"
+            | "warp"
+            | "ghostty"
+    )
+}
+
+/// AI coding CLIs recognised from a terminal window title: `(app_id, name)`.
+/// Claude Code titles its terminal `✳ <task>` (or a braille spinner while busy).
+pub fn cli_agent(app_id: &str, title: Option<&str>) -> Option<(&'static str, &'static str)> {
+    if !is_terminal_host(app_id) {
+        return None;
+    }
+    let t = title?.trim();
+    let lower = t.to_lowercase();
+    if lower.contains("claude") || t.starts_with('\u{2733}') {
+        return Some(("claude-code", "Claude Code"));
+    }
+    if lower.contains("codex") {
+        return Some(("codex", "Codex"));
+    }
+    if lower.contains("gemini") {
+        return Some(("gemini-cli", "Gemini CLI"));
+    }
+    None
+}
+
 pub fn is_shell_host(app_id: &str) -> bool {
     matches!(
         app_id,
@@ -146,6 +186,21 @@ pub fn unix_ms_to_filetime(ms: i64) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cli_agents() {
+        assert_eq!(
+            cli_agent("windowsterminal", Some("\u{2733} Fix login bug")),
+            Some(("claude-code", "Claude Code"))
+        );
+        assert_eq!(
+            cli_agent("windowsterminal", Some("Claude Code")),
+            Some(("claude-code", "Claude Code"))
+        );
+        assert_eq!(cli_agent("pwsh", Some("codex")), Some(("codex", "Codex")));
+        assert_eq!(cli_agent("windowsterminal", Some("PowerShell")), None);
+        assert_eq!(cli_agent("msedge", Some("Claude")), None);
+    }
 
     #[test]
     fn exe_ids() {

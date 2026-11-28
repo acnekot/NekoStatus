@@ -25,7 +25,7 @@ use crate::control::{self, AgentStatus, ControlRequest, ControlResponse};
 use crate::discord::{self, RpcHandle, RpcUpdate};
 use nekostatus_privacy::RawForeground;
 
-const MAX_DEBOUNCE_WAIT: Duration = Duration::from_secs(10);
+const MAX_DEBOUNCE_WAIT: Duration = Duration::from_secs(3);
 const MAX_BACKOFF: Duration = Duration::from_secs(120);
 
 pub fn now_ms() -> i64 {

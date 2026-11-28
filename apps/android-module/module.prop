@@ -1,7 +1,7 @@
 id=nekostatus
 name=NEKOSTATUS Agent
-version=v0.1.3
-versionCode=103
+version=v0.1.4
+versionCode=104
 author=acnekot
 description=事件驱动的在线状态上报守护进程（logcat 事件 + 按需 dumpsys，息屏零轮询）。在 KernelSU/APatch WebUI 中配置。
 updateJson=https://raw.githubusercontent.com/acnekot/NekoStatus/main/apps/android-module/update.json

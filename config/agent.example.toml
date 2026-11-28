@@ -8,7 +8,7 @@ server = "https://status.example.com"
 token = "nekodev_xxx"
 # device_name = "My Device"
 
-debounce_ms = 2500      # wait this long after an app switch before reporting
+debounce_ms = 800       # wait this long after an app switch before reporting
 keepalive_secs = 45     # heartbeat interval when nothing changes (< 90)
 
 # Friendly names for app ids (Android package names, Windows exe names).

@@ -34,8 +34,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::util::{
-    category_from_path, engine_hint, exe_id, is_launcher, is_shell_host, parse_netsh_ssid,
-    unix_ms_to_filetime,
+    category_from_path, cli_agent, engine_hint, exe_id, is_launcher, is_shell_host,
+    parse_netsh_ssid, unix_ms_to_filetime,
 };
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -371,6 +371,12 @@ impl WindowsCollector {
                 .clone()
                 .unwrap_or(stem),
         };
+        if let Some((id, label)) = cli_agent(&app_id, title.as_deref()) {
+            let mut raw = RawForeground::new(id.to_owned(), label.to_owned());
+            raw.title = title;
+            raw.category_hint = Some(AppCategory::Coding);
+            return Some(raw);
+        }
         let mut raw = RawForeground::new(app_id, name);
         raw.title = title;
         raw.category_hint = self.game_hint(&path, &raw.app_id);
@@ -419,7 +425,7 @@ fn watcher(signals: SignalSender) {
     let mut last_track: Option<(String, bool)> = None;
     let mut tick: u64 = 0;
     loop {
-        std::thread::sleep(Duration::from_secs(1));
+        std::thread::sleep(Duration::from_millis(500));
         tick += 1;
         let locked = input_desktop_locked();
         if locked != last_locked {
@@ -438,7 +444,7 @@ fn watcher(signals: SignalSender) {
                 return;
             }
         }
-        if tick.is_multiple_of(5) {
+        if tick.is_multiple_of(4) {
             let track = media().map(|m| (m.title, m.playing));
             if track != last_track {
                 last_track = track;

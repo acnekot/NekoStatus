@@ -19,6 +19,8 @@ pub fn noon() -> i64 {
 pub fn cfg() -> InferenceConfig {
     InferenceConfig {
         utc_offset_secs: OFFSET,
+        // The temporal tests are written against a 10 s window.
+        hysteresis_ms: 10_000,
         ..Default::default()
     }
 }

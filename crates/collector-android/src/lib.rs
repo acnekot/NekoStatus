@@ -9,7 +9,8 @@
 //!   keepalives reuse the cached state and only re-read `/sys` battery files.
 //! * The foreground package is always re-read from `dumpsys activity` when a
 //!   heartbeat is built — logcat is only the trigger. If a ROM emits no
-//!   app-switch events at all, a 10 s screen-on fallback check takes over.
+//!   app-switch events at all, a 3 s screen-on check takes over; media is
+//!   polled every 5 s (15 s with the screen off).
 
 pub mod games;
 pub mod labels;
@@ -372,40 +373,57 @@ fn spawn_logcat(shared: Arc<Shared>, signals: SignalSender) {
         .expect("spawn logcat thread");
 }
 
-/// Safety net for ROMs whose event log carries no app-switch tags: while the
-/// screen is on and logcat has produced no resume event, check the resumed
-/// package every 10 s and report changes.
+/// Light polling that logcat can't replace:
+/// * the resumed package every 3 s while the screen is on (5 s once logcat
+///   proves it delivers app-switch events — some ROMs only emit them for
+///   part of the apps);
+/// * the media session every 5 s (screen on) / 15 s (screen off), so track
+///   changes and play/pause show up without waiting for the keepalive.
 fn spawn_fallback(shared: Arc<Shared>, signals: SignalSender) {
     std::thread::Builder::new()
-        .name("fg-fallback".into())
+        .name("fg-watch".into())
         .spawn(move || {
-            let started = Instant::now();
-            let mut warned = false;
+            let mut last_track: Option<(String, bool)> = None;
+            let mut tick: u64 = 0;
             loop {
-                std::thread::sleep(Duration::from_secs(10));
-                if shared.resume_events.load(Ordering::Relaxed) > 0 {
-                    return; // events work; nothing to do
-                }
-                if started.elapsed() < Duration::from_secs(60) || !shared.screen_on.load(Ordering::Relaxed) {
-                    continue;
-                }
-                if !warned {
-                    tracing::warn!("no app-switch events from logcat; using 10 s fallback check while screen is on");
-                    warned = true;
-                }
-                let Some(now) = resumed_package() else { continue };
-                let changed = {
+                std::thread::sleep(Duration::from_secs(1));
+                tick += 1;
+                let screen_on = shared.screen_on.load(Ordering::Relaxed);
+                let events_ok = shared.resume_events.load(Ordering::Relaxed) > 0;
+                let fg_every = if events_ok { 5 } else { 3 };
+                let mut changed = false;
+                if screen_on
+                    && tick.is_multiple_of(fg_every)
+                    && let Some(now) = resumed_package()
+                {
                     let mut cur = shared.package.lock().expect("lock");
-                    let changed = cur.as_deref() != Some(now.as_str());
-                    *cur = Some(now);
-                    changed
-                };
+                    if cur.as_deref() != Some(now.as_str()) {
+                        *cur = Some(now);
+                        changed = true;
+                    }
+                }
+                let media_every = if screen_on { 5 } else { 15 };
+                if tick.is_multiple_of(media_every) {
+                    let track = dumpsys("media_session", &[])
+                        .as_deref()
+                        .and_then(|d| parse::parse_media_session(d, elapsed_ms()))
+                        .map(|m| (m.media.title, m.media.playing));
+                    if track != last_track {
+                        let first = tick == media_every;
+                        last_track = track;
+                        if !first {
+                            // Screen off: force a real sample instead of the cache.
+                            shared.need_full.store(true, Ordering::Relaxed);
+                            changed = true;
+                        }
+                    }
+                }
                 if changed && signals.send(Signal::Changed).is_err() {
                     return;
                 }
             }
         })
-        .expect("spawn fallback thread");
+        .expect("spawn fg-watch thread");
 }
 
 /// Human-readable self check for `nekostatus-agent diag` / the WebUI.

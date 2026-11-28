@@ -39,7 +39,7 @@ pub struct InferenceConfig {
     pub offline_after_ms: i64,
     /// Desktop input idle above this ⇒ desktop not "active". (45 s)
     pub desktop_idle_secs: u64,
-    /// A new activity must persist this long before it is shown. (10 s)
+    /// A new activity must persist this long before it is shown. (3 s)
     pub hysteresis_ms: i64,
     /// Continuous coding longer than this ⇒ "深度心流". (45 min)
     pub deep_flow_ms: i64,
@@ -61,7 +61,7 @@ impl Default for InferenceConfig {
         Self {
             offline_after_ms: 90_000,
             desktop_idle_secs: 45,
-            hysteresis_ms: 10_000,
+            hysteresis_ms: 3_000,
             deep_flow_ms: 45 * 60_000,
             coding_grace_ms: 5 * 60_000,
             utc_offset_secs: 0,
